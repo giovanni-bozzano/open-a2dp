@@ -266,7 +266,12 @@ void UpdateProgressPage(Job* job, HWND page)
 	}
 	SetDlgItemTextW(page, IDC_STATUS, status.c_str());
 	SendDlgItemMessageW(page, IDC_LOG, EM_SETLIMITTEXT, 1024 * 1024, 0);
-	const std::wstring display = WindowsLineEndings(log);
+	std::wstring display = WindowsLineEndings(log);
+	// Every log line is terminated, which would leave an empty line at the end of the box.
+	while (!display.empty() && (display.back() == L'\r' || display.back() == L'\n'))
+	{
+		display.pop_back();
+	}
 	SetDlgItemTextW(page, IDC_LOG, display.c_str());
 	// Putting the selection at the end of the text keeps the newest line in view; -1 collapses
 	// to the start instead of the end.
