@@ -93,9 +93,9 @@ safety net, not the normal path.
 - **LDAC** runs stereo only. Each encode call consumes 128 samples per channel;
   the encoder returns a whole media packet after two, three or six calls,
   depending on the quality mode, so a record covers 256 to 768 samples (about
-  5.8 to 17 ms). Its 2-DH5 framing needs a 679-byte media payload, so a link that
-  cannot carry that never selects LDAC. Quality mode is local: 990, 660 or
-  330 kbps at 48 kHz, and 909, 606 or 303 at 44.1 kHz.
+  5.8 to 17 ms at 44.1 kHz). Its 2-DH5 framing needs a 679-byte media payload,
+  so a link that cannot carry that never selects LDAC. Quality mode is local:
+  990, 660 or 330 kbps at 48 kHz, and 909, 606 or 303 at 44.1 kHz.
 
 ## Packetization
 
