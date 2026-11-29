@@ -171,6 +171,10 @@ NTSTATUS OnStreamRun(_In_ ACXSTREAM stream)
 	}
 	ctx->AudioStartQpc = QpcNow(nullptr);
 	ctx->AudioRunStamp = KeQueryInterruptTime();
+	// A run begins a new copy window: the first copy after it only anchors the render gap. A pause
+	// shorter than the pause grace resumes this stream without a media start, so without this the
+	// interval the endpoint spent paused would be counted as a render stall.
+	ctx->LastRenderTime = 0;
 	ctx->AudioRunning = TRUE;
 	ctx->AudioHeard = 0;
 	ctx->AudioSkippedBytes = 0;
