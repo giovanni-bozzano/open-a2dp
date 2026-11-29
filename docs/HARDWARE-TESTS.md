@@ -74,10 +74,9 @@ scripts/deploy.ps1 -Uninstall            # this machine
 scripts/deploy.ps1 -Vm -Uninstall        # the test VM
 ```
 
-It stops the service and the tools, removes every `opena2dp.inf` package with
-`pnputil /delete-driver oem<N>.inf /uninstall`, deletes both the encoder service and the
-kernel `OpenA2dp` service entry, and waits for a node bound to `BthA2dp`. The guest log
-is streamed as it runs.
+It runs the setup uninstaller silently, then checks that no device node, package,
+service or registry key remains and that a sink is bound to `BthA2dp`. The setup log
+is printed when the guest run finishes.
 
 The `BthA2dp` half needs the sink paired **and connected**: a powered-off sink has no
 node, and the check cannot tell that apart from a failed restore. It reports

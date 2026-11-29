@@ -10,11 +10,13 @@ Administrators only; the settings window asks for elevation itself.
 `OpenA2dpSetup.exe` is the interactive installer. It asks where to put the tools (the default is
 `%ProgramFiles%\OpenA2DP`), installs the driver package, the encoder service and both tools, and
 starts the service. It never switches a headset: the driver package is staged in the driver store
-and a sink stays on the Windows driver until it is chosen below.
+and a sink stays on the Windows driver until it is chosen below. Setup closes an open settings
+window or CLI before replacing their files.
 
 Running setup again updates the existing installation. Settings are kept; headsets already on
 OpenA2DP are restarted so they load the new driver, and headsets on the Windows driver are not
-touched. The update also removes the previous driver package from the driver store; if Windows
+touched. An update stops Windows Audio for a moment, which releases an OpenA2DP sink that is
+playing and reloads it on the new driver; players are never asked to pause. The update also removes the previous driver package from the driver store; if Windows
 still holds it, setup reports it and requests a restart when Windows requires one. Remove OpenA2DP from **Settings > Apps**. The uninstaller returns every OpenA2DP sink to
 the Windows driver, removes the package from the driver store, and removes the services, shortcut,
 Apps entry and installed files. Saved per-sink settings are kept unless the uninstaller's

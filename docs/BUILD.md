@@ -89,27 +89,24 @@ From an elevated prompt:
 .\scripts\deploy.ps1 -Build
 ```
 
-`-Build` runs the solution and `CodecTests`, then installs. The script performs
-the update without rebooting:
+`-Build` runs the solution and `CodecTests`, then runs the built setup executable.
+Setup owns the update: it stops the encoder service and both tools, stops Windows
+Audio so a playing sink can be released, reloads every sink already on OpenA2DP,
+replaces the package, service and tools, starts audio and the service again, and
+removes the superseded package. It does not touch sinks on the Windows driver and
+does not switch a sink.
 
-1. Stops the encoder service and both tools, which hold handles on the driver.
-2. Disables the OpenA2DP device node so the driver unloads.
-3. Confirms the driver unloaded; if it did not, re-enables the node and aborts.
-4. Installs the package while no image is loaded.
-5. Enables the node so the new image starts.
-6. Confirms the loaded binary and starts the encoder service.
-
-The package, tools and service are copied into the deploy folder printed by the
-script. `OpenA2dpCtl.exe` and `OpenA2dpConfig.exe` are run from there, elevated.
+Setup installs into its registered folder (default `%ProgramFiles%\OpenA2DP`), or
+the folder its service already uses; the script prints the folder it verified.
+`OpenA2dpCtl.exe` and `OpenA2dpConfig.exe` are run from there, elevated.
 
 | Option | Effect |
 |---|---|
 | `-Configuration Release` | Use the Release build instead of Debug |
 | `-SkipTests` | With `-Build`, skip the host tests |
-| `-NoRestart` | Stage the package only; the node picks it up on its next restart |
-| `-KeepAudio` | Do not stop the Windows Audio service while updating |
-| `-InstallTimeoutSec <n>` | Limit the installer step (default 240 seconds) |
-| `-Vm` | Run the same installer in the test VM |
+| `-NoRestart` | Pass `/stage`: install files and stage the package, but do not touch a device |
+| `-InstallTimeoutSec <n>` | Limit the guest setup step (default 240 seconds) |
+| `-Vm` | Run the same setup executable in the test VM |
 | `-Start` | Start the VM if it is stopped |
 | `-Snapshot <name>` | Revert the VM to a snapshot before deploying |
 | `-VmConfig <file>` | VM settings file; defaults to `.local/vm.json` |
@@ -134,6 +131,13 @@ password:
 driver package, the encoder service and both tools, so it can be handed out on its own. Run it
 elevated; it asks for an install folder, defaulting to `%ProgramFiles%\OpenA2DP`.
 
+For scripted deploys, setup also accepts `/install /silent [/dir <folder>] [/stage]`
+`[/trust]` and `/uninstall /silent`. `/stage` installs the files and stages the
+package without touching a device; `/trust` accepts this build's test signing
+certificate without a prompt. Silent runs write `%TEMP%\OpenA2dpSetup.log`, and a
+silent install fails rather than showing a certificate prompt when `/trust` is
+missing. `deploy.ps1` uses these switches.
+
 Setup adds the package to the driver store with `pnputil /add-driver` and deliberately omits
 `/install`: no headset is switched. Choose headsets afterwards in `OpenA2dpConfig.exe` or with
 `OpenA2dpCtl driver opena2dp`. The wizard and its operations live in `tools/OpenA2dpSetup/`;
@@ -142,6 +146,9 @@ Setup adds the package to the driver store with `pnputil /add-driver` and delibe
 Running setup again on the same machine updates the existing installation in place. It keeps the
 saved headset settings, replaces the files and service, and restarts only headsets that were
 already on OpenA2DP so they load the new driver. Headsets on the Windows driver are not touched.
+An update stops Windows Audio and restarts it afterwards, so a sink that is playing is released
+and reloaded; players are not asked to pause. Setup also closes an open settings window or CLI
+before replacing their files.
 After the new package is verified, setup removes the superseded `opena2dp.inf` packages from the
 driver store. That cleanup does not use `/uninstall`, so it does not switch or uninstall a sink; if
 Windows still holds a package, setup reports it and requests a restart when Windows requires one.
@@ -159,11 +166,13 @@ setup reports that on the progress page.
 .\scripts\deploy.ps1 -Uninstall
 ```
 
-Add `-Vm` to restore the test VM. The restore path removes every `opena2dp.inf`
-package, the kernel service entry, the encoder service and the test certificate,
-then verifies that no device node, image, package or control device is left and
-that a sink is bound to `BthA2dp` again. Copied binaries stay in the deploy
-folder, so a redeploy does not need a rebuild.
+Add `-Vm` to restore the test VM. The restore path runs the setup uninstaller
+silently; setup returns every OpenA2DP sink to `BthA2dp`, removes every
+`opena2dp.inf` package, both service entries, the shortcut, the Apps entry, the
+test certificate it added and its installed files. The script then verifies that
+no device node, package, service or registry key is left and that a sink is bound
+to `BthA2dp`. The built setup stays in `out`, so a redeploy does not need a
+rebuild.
 
 The `BthA2dp` check needs the sink paired **and connected**. A powered-off sink
 has no node; the script reports `pair and connect the sink, then rerun` rather

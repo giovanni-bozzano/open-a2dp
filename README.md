@@ -72,16 +72,17 @@ Building needs Visual Studio 2026 (v145 toolset) and the WDK packages pinned in
 .\out\x64\Debug\CodecTests.exe
 ```
 
-From an elevated prompt, the deploy script builds, tests, installs the driver
-package, the tools and the encoder service, and starts the service:
+From an elevated prompt, the deploy script builds and tests, then runs the setup
+executable, which installs the driver package, the tools and the encoder service
+and starts the service:
 
 ```powershell
 .\scripts\deploy.ps1 -Build
 ```
 
-`-Vm` does the same in the test VM. `-Uninstall` removes the package, the service
-and the test certificate, and checks that the sink is back on the inbox driver.
-See [Build and deploy](docs/BUILD.md) for the options and the manual checks.
+`-Vm` does the same in the test VM. `-Uninstall` runs setup's uninstaller and
+checks that the sink is back on the inbox driver. See [Build and deploy](docs/BUILD.md)
+for the options and the manual checks.
 
 For an interactive install or update, run `out\x64\<Configuration>\OpenA2dpSetup.exe`
 elevated. It is self-contained, asks where to install the tools, stages the driver

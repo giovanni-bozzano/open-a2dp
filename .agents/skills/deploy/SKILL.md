@@ -4,13 +4,13 @@ Elevated prompt, here or in the VM; the script never reboots.
 
 ## Deploy
 - `scripts/deploy.ps1 -Build` builds, runs CodecTests and deploys here (`-SkipTests` reuses a build).
-- `scripts/deploy.ps1 -Vm -Build` runs the same installer in the guest from `.local/vm.json`
-  (untracked); `-Start` starts a stopped VM, `-Snapshot <name>` reverts to it first.
+- `scripts/deploy.ps1 -Vm -Build` runs the same setup executable in the guest from
+  `.local/vm.json` (untracked); `-Start` starts a stopped VM, `-Snapshot <name>` reverts to it first.
 
 ## Restore
-- `scripts/deploy.ps1 -Uninstall` (`-Vm -Uninstall`) removes every `opena2dp.inf` package, both
-  service entries and the test certificate, then checks node, services, image, package and
-  `BthA2dp`. Exit 0 only on `RESTORED`.
+- `scripts/deploy.ps1 -Uninstall` (`-Vm -Uninstall`) runs setup's silent uninstall, which returns
+  every sink to `BthA2dp` and removes the package, both services and the test certificate it
+  added; the script then checks node, services, package, registry key and `BthA2dp`.
 - `pair and connect the sink, then rerun` means a powered-off sink: no node, which the check cannot tell from a failed restore.
 
 ## Before a test session
@@ -22,6 +22,6 @@ Elevated prompt, here or in the VM; the script never reboots.
    `verifier /reset` plus the `Parameters\Wdf` values to stop it.
 
 ## When it fails
-- pnputil timeout or exit 3: no further PnP calls and no reboot; capture with
-  `windbg-deadlock-check`, then revert the VM snapshot.
-- Exit 2: driver still loaded, nothing installed. Copy errors: stop the service and tools, rerun.
+- Setup hangs in a PnP call: capture with `windbg-deadlock-check`, then revert the VM snapshot.
+- Setup exits 1: read `%TEMP%\OpenA2dpSetup.log`; a copy error usually means the service or a tool
+  is still running.

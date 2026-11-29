@@ -84,7 +84,7 @@ Commands:
             cannot restart the node while a stream is open. A program that
             cannot be paused makes the switch refuse (exit 3) and nothing is
             changed. The OpenA2DP package has to be deployed once
-            (scripts/deploy-vm.ps1) for the forward switch, and the inbox
+            (scripts/deploy.ps1) for the forward switch, and the inbox
             driver has to still be a candidate for the node for the way back.
   reset     Clear this sink's stored codec preference and endpoint format, so
             the automatic codec order and every sink-supported PCM format
