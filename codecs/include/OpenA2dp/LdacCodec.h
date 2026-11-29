@@ -9,9 +9,10 @@ namespace OpenA2dp {
 // OpenA2dpSvc.exe, like AAC and the aptX codecs, so the driver only advertises and negotiates
 // the codec. Each call takes 128 interleaved 16-bit stereo samples per channel; the encoder
 // packs transport frames into a whole media packet sized by the L2CAP MTU, so most calls only
-// buffer their samples and every second or third call returns a packet's worth of frames
-// (about 5.8 ms at 44.1 kHz, high quality). Its output is the media payload as it goes on the
-// wire, frame headers included, so nothing is added around it.
+// buffer their samples and every second, third or sixth call returns a packet's worth of
+// frames, by quality (about 5.8 ms at 44.1 kHz high quality, 17 ms at mobile). Its output is
+// the media payload as it goes on the wire, frame headers included, so nothing is added
+// around it.
 //
 // The quality mode is the encoder's EQMID: high (990 kbps), standard (660 kbps) or mobile
 // (330 kbps). It is not in the A2DP IE, so it is a local setting and both ends stay in step

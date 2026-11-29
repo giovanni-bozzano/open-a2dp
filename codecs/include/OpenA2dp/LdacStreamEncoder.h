@@ -3,10 +3,11 @@
 // Paces, encodes and frames LDAC for OpenA2dpSvc.exe.
 //
 // LDAC's input unit is 128 samples per channel. The encoder takes them one unit per call and
-// returns bytes only once it has a whole media packet of transport frames - two at 44.1 kHz
-// high quality, so a record covers 256 samples, about 5.8 ms. The encoder's own output is the
-// A2DP payload, frame headers included, so a record carries it unchanged and the RTP timestamp
-// advances by exactly the samples those frames cover. Nothing is carried between records.
+// returns bytes only once it has a whole media packet of transport frames - two, three or six
+// by quality, so a record covers 256 to 768 samples, about 5.8 to 17 ms. The encoder's own
+// output is the A2DP payload, frame headers included, so a record carries it unchanged and the
+// RTP timestamp advances by exactly the samples those frames cover. No PCM is carried between
+// records.
 //
 // PCM comes
 // from the shared ring in the endpoint's own depth: 16-bit stereo goes to the encoder

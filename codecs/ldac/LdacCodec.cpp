@@ -60,8 +60,10 @@ public:
 			return E_FAIL;
 		}
 		// Nothing to hand back yet: the encoder is buffering frames until a media packet is
-		// full. The samples were consumed, which is why the caller counts them anyway.
-		if (streamBytes == 0 || frames == 0 || frames > 4) {
+		// full. The samples were consumed, which is why the caller counts them anyway. How many
+		// frames the packet holds depends on the quality mode (two, three or six), so the bytes
+		// are the encoder's to decide; the buffer bound above is the only limit.
+		if (streamBytes == 0) {
 			return S_OK;
 		}
 		std::memcpy(out, buffer_.data(), static_cast<size_t>(streamBytes));

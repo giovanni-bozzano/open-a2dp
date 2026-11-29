@@ -241,6 +241,25 @@ TEST(Ldac_FactoryBuildsTheVendorCodec)
 	CHECK_EQ(BitrateBps(kQualityMobile, 44100), uint32_t{303000});
 }
 
+// Mobile quality packs six frames into one packet; the encoder has to hand that packet out,
+// not discard it for holding more than a high-quality packet's frames.
+TEST(Ldac_MobileQualityProducesPackets)
+{
+	auto encoder = MakeEncoder(kSampleRate48000, kQualityMobile);
+	REQUIRE(encoder != nullptr);
+
+	std::vector<uint8_t> pcm = Tone(48000);
+	std::vector<uint8_t> out(kMaxFrameBytes);
+	size_t packetBytes = 0;
+	for (int call = 0; call < 8 && packetBytes == 0; ++call) {
+		size_t written = 0;
+		REQUIRE(SUCCEEDED(encoder->Encode(pcm.data(), out.data(), out.size(), written)));
+		packetBytes = written;
+	}
+	CHECK(packetBytes > 0);
+	CHECK(packetBytes <= kMaxFrameBytes);
+}
+
 TEST(Ldac_EncoderTakesOneFramePerPacket)
 {
 	auto encoder = MakeEncoder(kSampleRate48000);
