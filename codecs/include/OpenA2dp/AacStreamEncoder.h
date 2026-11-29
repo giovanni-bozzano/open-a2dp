@@ -17,6 +17,7 @@
 #include <OpenA2dp/Ioctl.h>
 #include <OpenA2dp/RingBuffer.h>
 
+#include <deque>
 #include <memory>
 #include <stdint.h>
 #include <vector>
@@ -84,6 +85,14 @@ public:
 	const AacStreamStats& Stats() const noexcept { return stats_; }
 
 private:
+	// What one encoded block has to report with its access unit. The unit can leave the encoder
+	// several blocks later, so this waits in block order until the unit comes out.
+	struct BlockTiming
+	{
+		uint32_t silenceSamples;
+		uint32_t skippedSamples;
+	};
+
 	// Encodes one whole 1024-sample block: the lead silence still owed, then PCM from the ring,
 	// zero-filling only what the ring does not hold. Returns false on a fatal encoder error.
 	bool EncodeBlock(RingBufferView& pcm, RingBufferView& frames) noexcept;
@@ -109,6 +118,8 @@ private:
 	std::vector<uint8_t> pcmBlock_;  // samplesPerFrame_ * bytesPerSample_
 	std::vector<uint8_t> accessUnit_; // encoder_->MaxFrameBytes()
 	std::vector<uint8_t> payload_;    // Ioctl::kMaxFramePayload
+	// One entry per encoded block whose access unit has not come out yet, oldest first.
+	std::deque<BlockTiming> pendingTiming_;
 };
 
 } // namespace OpenA2dp

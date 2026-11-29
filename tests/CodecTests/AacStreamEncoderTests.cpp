@@ -5,6 +5,7 @@
 #include <OpenA2dp/FrameRecord.h>
 
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -41,6 +42,9 @@ public:
 	bool failPayload = false;
 
 	int calls = 0;
+	// Encode calls a frame waits before it is returned; the real AAC MFT holds two access units.
+	int outputDelay = 0;
+	std::deque<size_t> delayed;
 	std::vector<std::vector<int16_t>> blocks;
 
 	PcmFormat InputFormat() const noexcept override { return PcmFormat{sampleRate, channels}; }
@@ -64,10 +68,20 @@ public:
 		if (capacity < frameBytes) {
 			return E_FAIL;
 		}
-		for (size_t i = 0; i < frameBytes; ++i) {
+		if (outputDelay > 0) {
+			delayed.push_back(frameBytes);
+			if (delayed.size() <= static_cast<size_t>(outputDelay)) {
+				return S_OK;
+			}
+		}
+		const size_t bytes = outputDelay > 0 ? delayed.front() : frameBytes;
+		if (outputDelay > 0) {
+			delayed.pop_front();
+		}
+		for (size_t i = 0; i < bytes; ++i) {
 			out[i] = static_cast<uint8_t>(0xA0 + (i & 0x1F));
 		}
-		written = frameBytes;
+		written = bytes;
 		return S_OK;
 	}
 
@@ -576,4 +590,35 @@ TEST(AacStream_Converts24In32RingToEncoderInput)
 	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
 	CHECK_EQ(fake->blocks[0][598 * 2], int16_t{0x1234});     // 0x56 rounds down
 	CHECK_EQ(fake->blocks[0][598 * 2 + 1], int16_t{0x5679}); // 0x9A rounds up
+}
+
+// The Media Foundation AAC encoder holds two access units: block 0's unit leaves only when
+// block 2 is fed. The record that carries it must report block 0's timing, not the silent tail
+// block 2 was padded with when it came out.
+TEST(AacStream_RecordTimingFollowsTheDelayedAccessUnit)
+{
+	TestRing pcm(64 * 1024);
+	TestRing frames(64 * 1024);
+
+	auto encoder = MakeEncoder();
+	encoder->outputDelay = 2;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(std::move(encoder), AacStreamParams{}, 0));
+	WritePcm(pcm, 1234, Ioctl::kAacSamplesPerFrame);
+
+	// Two blocks of clock and its lead are due; both are encoded into the delay.
+	REQUIRE(stream.Pump(0, pcm.view, frames.view, 8));
+	CHECK_EQ(stream.Stats().records, uint64_t{0});
+	// At 30 ms the third block is missing its PCM and is padded, which releases block 0's unit.
+	REQUIRE(stream.Pump(30000, pcm.view, frames.view, 8));
+	CHECK_EQ(stream.Stats().records, uint64_t{1});
+	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{426});
+
+	uint8_t storage[Ioctl::kMaxFrameRecordBytes];
+	FrameRecord::Record record;
+	REQUIRE(FrameRecord::Read(frames.view, storage, sizeof(storage), record) ==
+			FrameRecord::ReadResult::Record);
+	CHECK_EQ(record.samples, Ioctl::kAacSamplesPerFrame);
+	CHECK_EQ(record.silenceSamples, uint32_t{0});
+	CHECK_EQ(record.skippedSamples, uint32_t{0});
 }

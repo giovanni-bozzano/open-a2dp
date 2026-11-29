@@ -17,6 +17,11 @@ uint64_t PrerollSamples(const AacStreamParams& params) noexcept
 	return static_cast<uint64_t>(params.sampleRate) * Ioctl::EffectivePrerollMs(params.prerollMs) / 1000;
 }
 
+// An encoder can hold access units before returning them (the Media Foundation AAC encoder holds
+// two), so a block's timing waits in block order. The cap is far past any codec delay: an encoder
+// that never returns a unit is broken and must not grow the queue without bound.
+constexpr size_t kMaxPendingBlocks = 64;
+
 } // namespace
 
 AacStreamEncoder::~AacStreamEncoder() = default;
@@ -87,6 +92,7 @@ void AacStreamEncoder::Stop() noexcept
 	leadKnown_ = false;
 	pendingSkip_ = 0;
 	discontinuity_ = false;
+	pendingTiming_.clear();
 }
 
 uint64_t AacStreamEncoder::TargetSamples(uint64_t nowUs) const noexcept
@@ -164,6 +170,17 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 	const uint32_t silenceSamples = samplesPerFrame_ - lead - availableSamples;
 	stats_.silenceSamples += silenceSamples;
 
+	// The encoder may hold this block's access unit for several calls, so its timing is queued
+	// in block order and paired with the unit when the encoder returns it. The skip belongs to
+	// this block even when its unit comes out later; it is cleared here so a later block cannot
+	// capture it first.
+	if (pendingTiming_.size() >= kMaxPendingBlocks) {
+		++stats_.encodeErrors;
+		return false;
+	}
+	pendingTiming_.push_back(BlockTiming{silenceSamples, pendingSkip_});
+	pendingSkip_ = 0;
+
 	size_t written = 0;
 	const HRESULT hr = encoder_->Encode(pcmBlock_.data(), accessUnit_.data(), accessUnit_.size(),
 										written);
@@ -186,17 +203,26 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 		return false;
 	}
 
+	// The encoder returns access units in block order, so the oldest queued timing describes
+	// the one that just came out - not the block that was fed to get it.
+	const BlockTiming timing = pendingTiming_.front();
+	pendingTiming_.pop_front();
 	const uint32_t flags = discontinuity_ ? Ioctl::kFrameFlagDiscontinuity : 0;
 	if (FrameRecord::Write(frames, payload_.data(), static_cast<uint32_t>(payload), samplesPerFrame_,
-							silenceSamples, pendingSkip_, flags)) {
+							timing.silenceSamples, timing.skippedSamples, flags)) {
 		++stats_.records;
 		stats_.samples += samplesPerFrame_;
-		pendingSkip_ = 0;
 		discontinuity_ = false;
 	} else {
 		// The frame ring is full: the driver fell behind, so the next record is a
-		// discontinuity. The PCM is already consumed, so nothing is retried.
+		// discontinuity. The PCM is already consumed, so nothing is retried. The skipped clock
+		// still has to reach the driver, so it moves to the next queued unit.
 		++stats_.droppedRecords;
+		if (pendingTiming_.empty()) {
+			pendingSkip_ += timing.skippedSamples;
+		} else {
+			pendingTiming_.front().skippedSamples += timing.skippedSamples;
+		}
 		discontinuity_ = true;
 	}
 
