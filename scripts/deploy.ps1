@@ -234,7 +234,9 @@ if (-not $Uninstall) {
     $product = (Get-Item $sys).VersionInfo.ProductVersion
     $commit = if ($product -match '\+g([0-9a-f]+)') { $Matches[1] } else { 'unknown' }
     $dirty = $product.EndsWith('.dirty')
-    $packageVersion = if ($driverVer) { ($driverVer.Matches[1].Trim() -split ',')[-1].Trim() } else { 'unknown' }
+    $packageVersion = if ($driverVer) {
+        ($driverVer.Matches[0].Groups[1].Value.Trim() -split ',')[-1].Trim()
+    } else { 'unknown' }
     Write-Host "Package path: $package"
     Write-Host "Product: $product"
     Write-Host "Package: $packageVersion (commit $commit, $(if ($dirty) { 'dirty' } else { 'clean' }))"
