@@ -8,6 +8,7 @@
 #include <OpenA2dp/AptxLl.h>
 #include <OpenA2dp/AptxHdStreamEncoder.h>
 #include <OpenA2dp/AptxStreamEncoder.h>
+#include <OpenA2dp/LdacCodec.h>
 #include <OpenA2dp/LdacStreamEncoder.h>
 
 #include <windows.h>
@@ -375,11 +376,9 @@ void DeviceLoop(const std::wstring& linkName)
 
 				// The quality mode is a local setting, so the encoder is built with whatever the
 				// driver reported in the start event rather than negotiated again here.
-				auto codec = CreateVendorCodec(Ldac::kVendorId, Ldac::kCodecId);
-				if (!codec) {
-					Log("[svc] LDAC codec is not available");
-					continue;
-				}
+				const uint8_t quality = static_cast<uint8_t>(
+					ev.ldacQuality <= Ldac::kQualityMobile ? ev.ldacQuality : Ldac::kQualityHigh);
+				auto codec = std::make_unique<LdacCodec>(quality);
 				std::unique_ptr<IA2dpEncoder> encoder;
 				if (FAILED(codec->CreateEncoder(config, encoder))) {
 					Log("[svc] LDAC CreateEncoder failed");
@@ -390,7 +389,7 @@ void DeviceLoop(const std::wstring& linkName)
 				params.sampleRate = ev.sampleRate;
 				params.channels = static_cast<uint16_t>(ev.channels);
 				params.bitsPerSample = static_cast<uint16_t>(ev.pcmValidBits);
-				params.quality = static_cast<uint8_t>(ev.ldacQuality);
+				params.quality = quality;
 				params.prerollMs = ev.prerollMs;
 				if (!ldacStreamEncoder.Start(std::move(encoder), params, nowUs)) {
 					Log("[svc] LdacStreamEncoder::Start failed");
