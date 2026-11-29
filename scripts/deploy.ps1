@@ -191,8 +191,13 @@ if ($Build) {
     if (-not $pf86) { throw 'ProgramFiles(x86) is not defined; cannot locate vswhere.exe.' }
     $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found: $vswhere" }
-    $msbuild = & $vswhere -latest -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
-    if (-not $msbuild) { throw '64-bit MSBuild not found. Install Visual Studio with the C++ workload.' }
+    # -products '*' is required: vswhere defaults to the Visual Studio productIds and so does not
+    # see a Build Tools-only install.
+    $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild `
+        -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
+    if (-not $msbuild) {
+        throw '64-bit MSBuild not found. Install Visual Studio or Build Tools with the C++ workload.'
+    }
 
     Write-Host "Building $Configuration x64..."
     & $msbuild (Join-Path $root 'OpenA2dp.slnx') /restore /p:Configuration=$Configuration /p:Platform=x64 /m /v:m /nologo
