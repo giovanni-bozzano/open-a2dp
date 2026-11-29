@@ -24,7 +24,6 @@
 #include <shlobj.h>
 #include <shellapi.h>
 #include <shlwapi.h>
-#include <uxtheme.h>
 
 #include <cstdlib>
 #include <cwchar>
@@ -36,7 +35,6 @@
 #include <vector>
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
-#pragma comment(lib, "uxtheme.lib")
 
 namespace OpenA2dp::Setup {
 namespace {
@@ -44,11 +42,6 @@ namespace {
 constexpr UINT kJobUpdate = WM_APP + 1;
 constexpr UINT kJobDone = WM_APP + 2;
 constexpr UINT kBringToFront = WM_APP + 3;
-
-// The log pane is the one part of the page that is drawn from its own palette.
-constexpr COLORREF kLogBackground = RGB(0xF7, 0xF7, 0xF7);
-constexpr COLORREF kLogText = RGB(0x1A, 0x1A, 0x1A);
-constexpr COLORREF kLogBorder = RGB(0xDD, 0xDD, 0xDD);
 
 enum class Mode
 {
@@ -68,7 +61,6 @@ struct Job
 	bool started = false;
 	HWND sheet = nullptr;
 	HWND progressPage = nullptr;
-	HFONT logFont = nullptr;
 	std::thread worker;
 
 	std::mutex mutex;
@@ -79,8 +71,6 @@ struct Job
 };
 
 HINSTANCE g_instance = nullptr;
-HBRUSH g_logBrush = nullptr;
-HBRUSH g_logBorderBrush = nullptr;
 
 Job* JobOf(HWND page)
 {
@@ -123,15 +113,6 @@ void BringToFront(HWND hwnd)
 	{
 		AttachThreadInput(current, foreground, FALSE);
 	}
-}
-
-HFONT CreateLogFont(HWND page)
-{
-	const UINT dpi = GetDpiForWindow(page);
-	return CreateFontW(-MulDiv(9, dpi != 0 ? static_cast<int>(dpi) : 96, 72), 0, 0, 0, FW_NORMAL,
-					   FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-					   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN,
-					   L"Consolas");
 }
 
 std::wstring WindowsLineEndings(const std::wstring& text)
@@ -294,7 +275,13 @@ void UpdateProgressPage(Job* job, HWND page)
 		return;
 	}
 
-	SendDlgItemMessageW(page, IDC_PROGRESS, PBM_SETMARQUEE, FALSE, 0);
+	// Fill the bar so the page shows a finished run. PBM_SETPOS is ignored while the control
+	// keeps PBS_MARQUEE, so the style bit is cleared along with the animation.
+	const HWND bar = GetDlgItem(page, IDC_PROGRESS);
+	SendMessageW(bar, PBM_SETMARQUEE, FALSE, 0);
+	SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) & ~static_cast<LONG_PTR>(PBS_MARQUEE));
+	SendMessageW(bar, PBM_SETRANGE32, 0, 100);
+	SendMessageW(bar, PBM_SETPOS, 100, 0);
 	PropSheet_SetWizButtons(job->sheet, PSWIZB_FINISH);
 	if (const HWND finish = GetDlgItem(job->sheet, IDOK))
 	{
@@ -550,25 +537,7 @@ INT_PTR CALLBACK ConfirmProc(HWND page, UINT message, WPARAM, LPARAM lParam)
 	return FALSE;
 }
 
-LRESULT CALLBACK LogEditProc(HWND log, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR)
-{
-	const LRESULT result = DefSubclassProc(log, message, wParam, lParam);
-	switch (message)
-	{
-	case WM_SETFOCUS:
-	case WM_LBUTTONDOWN:
-	case WM_LBUTTONDBLCLK:
-	case WM_KEYDOWN:
-	case WM_CHAR:
-		HideCaret(log);
-		break;
-	default:
-		break;
-	}
-	return result;
-}
-
-INT_PTR CALLBACK ProgressProc(HWND page, UINT message, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK ProgressProc(HWND page, UINT message, WPARAM, LPARAM lParam)
 {
 	switch (message)
 	{
@@ -576,24 +545,11 @@ INT_PTR CALLBACK ProgressProc(HWND page, UINT message, WPARAM wParam, LPARAM lPa
 	{
 		Job* job = JobFromPage(lParam);
 		SetWindowLongPtrW(page, DWLP_USER, reinterpret_cast<LONG_PTR>(job));
-		if (job->logFont == nullptr)
-		{
-			job->logFont = CreateLogFont(page);
-		}
 		if (const HWND log = GetDlgItem(page, IDC_LOG))
 		{
-			// The resource marks the log read-only; enforce it, disable the themed white
-			// background, give it a monospaced face, and hide the caret so the output pane
-			// cannot look like an input field.
+			// A plain read-only edit control: the resource already sets ES_READONLY, and the
+			// control keeps its standard appearance so it reads as output rather than input.
 			SendMessageW(log, EM_SETREADONLY, TRUE, 0);
-			SetWindowTheme(log, L"", L"");
-			SetWindowSubclass(log, LogEditProc, 1, 0);
-			if (job->logFont != nullptr)
-			{
-				SendMessageW(log, WM_SETFONT, reinterpret_cast<WPARAM>(job->logFont), TRUE);
-			}
-			SendMessageW(log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
-						 MAKELPARAM(8, 8));
 		}
 		ShowWindow(GetDlgItem(page, IDC_OPEN_SETTINGS), SW_HIDE);
 		ShowWindow(GetDlgItem(page, IDC_RESTART_NOTE), SW_HIDE);
@@ -607,33 +563,6 @@ INT_PTR CALLBACK ProgressProc(HWND page, UINT message, WPARAM wParam, LPARAM lPa
 			UpdateProgressPage(job, page);
 		}
 		return TRUE;
-	case WM_PAINT:
-	{
-		PAINTSTRUCT paint = {};
-		const HDC dc = BeginPaint(page, &paint);
-		if (const HWND log = GetDlgItem(page, IDC_LOG))
-		{
-			RECT border = {};
-			GetWindowRect(log, &border);
-			MapWindowPoints(nullptr, page, reinterpret_cast<POINT*>(&border), 2);
-			InflateRect(&border, 1, 1);
-			FrameRect(dc, &border, g_logBorderBrush != nullptr ? g_logBorderBrush
-													   : GetSysColorBrush(COLOR_3DSHADOW));
-		}
-		EndPaint(page, &paint);
-		return TRUE;
-	}
-	case WM_CTLCOLORSTATIC:
-	case WM_CTLCOLOREDIT:
-		if (reinterpret_cast<HWND>(lParam) == GetDlgItem(page, IDC_LOG))
-		{
-			const HDC dc = reinterpret_cast<HDC>(wParam);
-			SetBkColor(dc, kLogBackground);
-			SetTextColor(dc, kLogText);
-			return reinterpret_cast<INT_PTR>(g_logBrush != nullptr ? g_logBrush
-																  : GetSysColorBrush(COLOR_WINDOW));
-		}
-		break;
 	case WM_NOTIFY:
 		switch (reinterpret_cast<NMHDR*>(lParam)->code)
 		{
@@ -782,24 +711,7 @@ int RunWizard(Job& job)
 	header.nPages = count;
 	header.ppsp = pages;
 	header.hIcon = LoadIconW(module, MAKEINTRESOURCEW(IDI_SETUP_APP));
-	g_logBrush = CreateSolidBrush(kLogBackground);
-	g_logBorderBrush = CreateSolidBrush(kLogBorder);
 	(void)PropertySheetW(&header);
-	if (job.logFont != nullptr)
-	{
-		DeleteObject(job.logFont);
-		job.logFont = nullptr;
-	}
-	if (g_logBrush != nullptr)
-	{
-		DeleteObject(g_logBrush);
-		g_logBrush = nullptr;
-	}
-	if (g_logBorderBrush != nullptr)
-	{
-		DeleteObject(g_logBorderBrush);
-		g_logBorderBrush = nullptr;
-	}
 
 	if (job.worker.joinable())
 	{
