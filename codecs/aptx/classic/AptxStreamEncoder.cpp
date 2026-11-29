@@ -228,8 +228,10 @@ bool AptxStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& frames
 		discontinuity_ = false;
 	} else {
 		// The frame ring is full: the driver fell behind, so the next record is a
-		// discontinuity. The PCM is already consumed, so nothing is retried.
+		// discontinuity. The PCM is already consumed, so nothing is retried, and the silence
+		// went with the record instead of inflating the next one.
 		++stats_.droppedRecords;
+		pendingSilence_ = 0;
 		discontinuity_ = true;
 	}
 
