@@ -61,6 +61,48 @@ bool IsAbsoluteDrivePath(const std::wstring& text)
 
 } // namespace
 
+static bool FindProcessId(const wchar_t* name, DWORD& processId);
+
+bool StopCompanionTools(const Log& log, std::wstring& error)
+{
+	error.clear();
+	const wchar_t* names[] = {kControlExeName, kConfigExeName};
+	for (const wchar_t* name : names)
+	{
+		for (int attempt = 0; attempt < 50; ++attempt)
+		{
+			DWORD processId = 0;
+			if (!FindProcessId(name, processId))
+			{
+				break;
+			}
+			const HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, processId);
+			if (process == nullptr)
+			{
+				if (GetLastError() == ERROR_INVALID_PARAMETER)
+				{
+					Sleep(100);
+					continue;
+				}
+				error = L"Could not close " + std::wstring(name) + L". Close it and run setup again.";
+				return false;
+			}
+			(void)TerminateProcess(process, 1);
+			(void)WaitForSingleObject(process, 5000);
+			CloseHandle(process);
+			log(L"Closed " + std::wstring(name) + L".");
+			Sleep(100);
+		}
+		DWORD processId = 0;
+		if (FindProcessId(name, processId))
+		{
+			error = std::wstring(name) + L" is still running. Close it and run setup again.";
+			return false;
+		}
+	}
+	return true;
+}
+
 std::wstring DefaultInstallDir()
 {
 	const std::wstring programFiles = KnownFolder(FOLDERID_ProgramFiles);
@@ -194,9 +236,9 @@ bool ValidateInstallDir(const std::wstring& text, std::wstring& normalized, std:
 	return true;
 }
 
-bool IsToolRunning(std::wstring& name)
+static bool FindProcessId(const wchar_t* name, DWORD& processId)
 {
-	name.clear();
+	processId = 0;
 	const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
 	if (snapshot == INVALID_HANDLE_VALUE)
 	{
@@ -204,20 +246,21 @@ bool IsToolRunning(std::wstring& name)
 	}
 	PROCESSENTRY32W entry = {};
 	entry.dwSize = sizeof(entry);
+	bool found = false;
 	if (Process32FirstW(snapshot, &entry))
 	{
 		do
 		{
-			if (CompareStringOrdinal(entry.szExeFile, -1, kConfigExeName, -1, TRUE) == CSTR_EQUAL ||
-				CompareStringOrdinal(entry.szExeFile, -1, kControlExeName, -1, TRUE) == CSTR_EQUAL)
+			if (CompareStringOrdinal(entry.szExeFile, -1, name, -1, TRUE) == CSTR_EQUAL)
 			{
-				name = entry.szExeFile;
+				processId = entry.th32ProcessID;
+				found = true;
 				break;
 			}
 		} while (Process32NextW(snapshot, &entry));
 	}
 	CloseHandle(snapshot);
-	return !name.empty();
+	return found;
 }
 
 bool PathEqualsNoCase(const std::wstring& first, const std::wstring& second)

@@ -15,6 +15,8 @@
 
 #include <windows.h>
 
+#include <tlhelp32.h>
+
 #include <objbase.h>
 #include <shlobj.h>
 
@@ -202,6 +204,199 @@ std::wstring FailureMessage(const std::wstring& error, bool updating)
 					 : L"\n\nThe changes were rolled back.");
 }
 
+bool ProcessRunning(const wchar_t* name)
+{
+	const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot == INVALID_HANDLE_VALUE)
+	{
+		return false;
+	}
+	PROCESSENTRY32W entry = {};
+	entry.dwSize = sizeof(entry);
+	bool running = false;
+	if (Process32FirstW(snapshot, &entry))
+	{
+		do
+		{
+			if (CompareStringOrdinal(entry.szExeFile, -1, name, -1, TRUE) == CSTR_EQUAL)
+			{
+				running = true;
+				break;
+			}
+		} while (Process32NextW(snapshot, &entry));
+	}
+	CloseHandle(snapshot);
+	return running;
+}
+
+bool WaitForProcessGone(const wchar_t* name, DWORD timeoutMs)
+{
+	for (DWORD waited = 0;; waited += 100)
+	{
+		if (!ProcessRunning(name))
+		{
+			return true;
+		}
+		if (waited >= timeoutMs)
+		{
+			return false;
+		}
+		Sleep(100);
+	}
+}
+
+bool WaitForServiceState(SC_HANDLE service, DWORD wanted, DWORD timeoutMs)
+{
+	for (DWORD waited = 0; waited <= timeoutMs; waited += 200)
+	{
+		SERVICE_STATUS status = {};
+		if (!QueryServiceStatus(service, &status))
+		{
+			return false;
+		}
+		if (status.dwCurrentState == wanted)
+		{
+			return true;
+		}
+		if (status.dwCurrentState == SERVICE_STOPPED && wanted != SERVICE_STOPPED)
+		{
+			return false;
+		}
+		Sleep(200);
+	}
+	return false;
+}
+
+bool StartAudioService(const Log& log, std::wstring& error)
+{
+	error.clear();
+	const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+	if (manager == nullptr)
+	{
+		error = L"Windows Audio could not be restarted: " + SystemMessage(GetLastError());
+		return false;
+	}
+	const SC_HANDLE service = OpenServiceW(manager, L"audiosrv", SERVICE_START | SERVICE_QUERY_STATUS);
+	if (service == nullptr)
+	{
+		error = L"Windows Audio could not be restarted: " + SystemMessage(GetLastError());
+		CloseServiceHandle(manager);
+		return false;
+	}
+	if (!StartServiceW(service, 0, nullptr))
+	{
+		const DWORD code = GetLastError();
+		if (code != ERROR_SERVICE_ALREADY_RUNNING)
+		{
+			error = L"Windows Audio could not be restarted: " + SystemMessage(code);
+			CloseServiceHandle(service);
+			CloseServiceHandle(manager);
+			return false;
+		}
+	}
+	const bool running = WaitForServiceState(service, SERVICE_RUNNING, 15000);
+	CloseServiceHandle(service);
+	CloseServiceHandle(manager);
+	if (!running)
+	{
+		error = L"Windows Audio did not start again.";
+		return false;
+	}
+	log(L"Windows Audio restarted.");
+	return true;
+}
+
+struct AudioRestart
+{
+	bool stopped = false;
+	const Log* log = nullptr;
+
+	~AudioRestart()
+	{
+		if (!stopped || log == nullptr)
+		{
+			return;
+		}
+		try
+		{
+			std::wstring error;
+			if (!StartAudioService(*log, error))
+			{
+				(*log)(L"warning: " + error);
+			}
+		}
+		catch (...)
+		{
+		}
+	}
+};
+
+bool StopAudioService(AudioRestart& audio, const Log& log, std::wstring& error)
+{
+	error.clear();
+	const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+	if (manager == nullptr)
+	{
+		error = L"Windows Audio could not be stopped: " + SystemMessage(GetLastError());
+		return false;
+	}
+	const SC_HANDLE service =
+		OpenServiceW(manager, L"audiosrv", SERVICE_STOP | SERVICE_QUERY_STATUS);
+	if (service == nullptr)
+	{
+		error = L"Windows Audio could not be stopped: " + SystemMessage(GetLastError());
+		CloseServiceHandle(manager);
+		return false;
+	}
+	SERVICE_STATUS status = {};
+	if (!QueryServiceStatus(service, &status))
+	{
+		error = L"Windows Audio could not be queried: " + SystemMessage(GetLastError());
+		CloseServiceHandle(service);
+		CloseServiceHandle(manager);
+		return false;
+	}
+	if (status.dwCurrentState == SERVICE_STOPPED)
+	{
+		log(L"Windows Audio is already stopped.");
+		CloseServiceHandle(service);
+		CloseServiceHandle(manager);
+		return true;
+	}
+	if (!ControlService(service, SERVICE_CONTROL_STOP, &status))
+	{
+		const DWORD code = GetLastError();
+		if (code != ERROR_SERVICE_NOT_ACTIVE)
+		{
+			error = L"Windows Audio could not be stopped: " + SystemMessage(code);
+			CloseServiceHandle(service);
+			CloseServiceHandle(manager);
+			return false;
+		}
+	}
+	else
+	{
+		// The stop was accepted: even if it does not finish within the wait, the guard must try
+		// to bring audio back rather than leave the service down.
+		audio.stopped = true;
+		audio.log = &log;
+	}
+	const bool stopped = WaitForServiceState(service, SERVICE_STOPPED, 15000);
+	CloseServiceHandle(service);
+	CloseServiceHandle(manager);
+	if (!stopped)
+	{
+		error = L"Windows Audio did not stop; a headset may still be held by the audio engine.";
+		return false;
+	}
+	log(L"Windows Audio stopped to release the headsets.");
+	if (!WaitForProcessGone(L"audiodg.exe", 15000))
+	{
+		log(L"warning: the audio engine is still running; the device reload may be refused.");
+	}
+	return true;
+}
+
 } // namespace
 
 std::vector<std::wstring> CurrentOpenA2dpSinks(std::wstring& error)
@@ -226,7 +421,7 @@ std::vector<std::wstring> CurrentOpenA2dpSinks(std::wstring& error)
 }
 
 Result Install(const std::wstring& installDir, const std::wstring& setupExePath, HWND owner,
-			   const Log& log)
+			   const InstallOptions& options, const Log& log)
 {
 	// The Start Menu shortcut needs COM on this worker thread, not the UI thread that owns the
 	// wizard.
@@ -254,14 +449,13 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 	}
 	const bool updating = registered;
 
-	std::wstring running;
-	if (IsToolRunning(running))
+	std::wstring error;
+	if (!StopCompanionTools(log, error))
 	{
-		result.message = running + L" is running. Close the OpenA2DP tools, then run setup again.";
+		result.message = error;
 		return result;
 	}
 
-	std::wstring error;
 	std::wstring payloadDir;
 	if (!CreatePayloadDirectory(payloadDir, error))
 	{
@@ -289,7 +483,8 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 
 	log(L"Checking the driver package signature...");
 	PackageTrust trust;
-	if (!PrepareDriverPackage(payloadDir, owner, trust, log, error))
+	if (!PrepareDriverPackage(payloadDir, owner, !options.silent, options.trustTestCertificate, trust,
+							  log, error))
 	{
 		result.message = error;
 		return result;
@@ -469,7 +664,7 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 			break;
 		}
 	}
-	if (updating && reloadNeeded)
+	if (updating && reloadNeeded && !options.stageOnly)
 	{
 		// The encoder service opens the driver's control devices. Stop it while the new package is
 		// applied, or the old image stays loaded and the sinks come back on the previous driver.
@@ -479,8 +674,17 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 			log(L"warning: " + error);
 		}
 	}
-	if (updating)
+	if (updating && reloadNeeded && !options.stageOnly)
 	{
+		// The audio engine keeps a playing sink's node open. Stopping it, rather than asking a
+		// player to pause, is what lets the installer replace the driver while audio is playing;
+		// the guard starts it again when this block ends.
+		AudioRestart audio;
+		std::wstring audioError;
+		if (!StopAudioService(audio, log, audioError))
+		{
+			log(L"warning: " + audioError);
+		}
 		for (const Tools::SinkNode& sink : sinksBefore)
 		{
 			if (sink.driver != Tools::SinkDriver::OpenA2dp)
@@ -490,7 +694,7 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 			Tools::SwitchReport report;
 			std::string switchError;
 			const Tools::SwitchOutcome outcome =
-				Tools::ReloadSinkDriver(sink.reference, report, switchError);
+				Tools::ReloadSinkDriver(sink.reference, report, switchError, true);
 			if (outcome == Tools::SwitchOutcome::Switched)
 			{
 				++reloaded;
@@ -509,7 +713,7 @@ Result Install(const std::wstring& installDir, const std::wstring& setupExePath,
 			}
 		}
 	}
-	if (updating && reloadNeeded)
+	if (updating && reloadNeeded && !options.stageOnly)
 	{
 		log(L"Starting the encoder service...");
 		std::wstring serviceError;
@@ -635,14 +839,13 @@ Result Uninstall(const std::wstring& installDir, bool removeSettings, const Log&
 		return result;
 	}
 
-	std::wstring running;
-	if (IsToolRunning(running))
+	std::wstring error;
+	if (!StopCompanionTools(log, error))
 	{
-		result.message = running + L" is running. Close the OpenA2DP tools, then run setup again.";
+		result.message = error;
 		return result;
 	}
 
-	std::wstring error;
 	log(L"Stopping the encoder service...");
 	if (!StopEncoderService(log, error))
 	{
@@ -659,6 +862,19 @@ Result Uninstall(const std::wstring& installDir, bool removeSettings, const Log&
 	}
 	else
 	{
+		const bool anyOpenA2dp =
+			std::any_of(sinks.begin(), sinks.end(), [](const Tools::SinkNode& sink) {
+				return sink.driver == Tools::SinkDriver::OpenA2dp;
+			});
+		AudioRestart audio;
+		if (anyOpenA2dp)
+		{
+			std::wstring audioError;
+			if (!StopAudioService(audio, log, audioError))
+			{
+				log(L"warning: " + audioError);
+			}
+		}
 		for (const Tools::SinkNode& sink : sinks)
 		{
 			if (sink.driver != Tools::SinkDriver::OpenA2dp)
@@ -668,7 +884,7 @@ Result Uninstall(const std::wstring& installDir, bool removeSettings, const Log&
 			Tools::SwitchReport report;
 			std::string switchError;
 			const Tools::SwitchOutcome outcome =
-				Tools::SwitchSinkDriver(sink.reference, Tools::SinkDriver::Windows, report, switchError);
+				Tools::SwitchSinkDriver(sink.reference, Tools::SinkDriver::Windows, report, switchError, true);
 			if (outcome == Tools::SwitchOutcome::Switched)
 			{
 				log(SinkName(sink) + L" is back on the Windows driver.");

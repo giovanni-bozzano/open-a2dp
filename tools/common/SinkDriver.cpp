@@ -575,7 +575,7 @@ bool EnsureSinkIdle(const std::string& reference, const std::string& instanceId,
 }
 
 SwitchOutcome SwitchSinkDriver(const std::string& reference, SinkDriver target, SwitchReport& report,
-							   std::string& error)
+							   std::string& error, bool force)
 {
 	report = {};
 	SinkDriverState state;
@@ -601,22 +601,38 @@ SwitchOutcome SwitchSinkDriver(const std::string& reference, SinkDriver target, 
 		SwitchOutcome outcome = SwitchOutcome::Switched;
 		if (NeedsRestart(dev))
 		{
-			std::string paused;
-			const bool idle = EnsureSinkIdle(reference, state.instanceId, paused, error);
-			report.pausedPlayer = paused;
-			if (!idle)
+			if (force)
 			{
-				outcome = SwitchOutcome::PlaysAudio;
+				if (!RestartNode(dev, error))
+				{
+					outcome = SwitchOutcome::Failed;
+				}
+				else if (!NodeRunning(dev))
+				{
+					error = "the sink's A2DP node did not start on " +
+							std::string(SinkDriverName(target));
+					outcome = SwitchOutcome::Failed;
+				}
 			}
-			else if (!RestartNode(dev, error))
+			else
 			{
-				outcome = SwitchOutcome::Failed;
-			}
-			else if (!NodeRunning(dev))
-			{
-				error = "the sink's A2DP node did not start on " +
-						std::string(SinkDriverName(target));
-				outcome = SwitchOutcome::Failed;
+				std::string paused;
+				const bool idle = EnsureSinkIdle(reference, state.instanceId, paused, error);
+				report.pausedPlayer = paused;
+				if (!idle)
+				{
+					outcome = SwitchOutcome::PlaysAudio;
+				}
+				else if (!RestartNode(dev, error))
+				{
+					outcome = SwitchOutcome::Failed;
+				}
+				else if (!NodeRunning(dev))
+				{
+					error = "the sink's A2DP node did not start on " +
+							std::string(SinkDriverName(target));
+					outcome = SwitchOutcome::Failed;
+				}
 			}
 		}
 		else if (!NodeRunning(dev))
@@ -637,13 +653,16 @@ SwitchOutcome SwitchSinkDriver(const std::string& reference, SinkDriver target, 
 		error = state.problem.empty() ? "the driver package for that choice is not available" : state.problem;
 		return SwitchOutcome::Failed;
 	}
-	std::string paused;
-	if (!EnsureSinkIdle(reference, state.instanceId, paused, error))
+	if (!force)
 	{
+		std::string paused;
+		if (!EnsureSinkIdle(reference, state.instanceId, paused, error))
+		{
+			report.pausedPlayer = paused;
+			return SwitchOutcome::PlaysAudio;
+		}
 		report.pausedPlayer = paused;
-		return SwitchOutcome::PlaysAudio;
 	}
-	report.pausedPlayer = paused;
 	HDEVINFO set = INVALID_HANDLE_VALUE;
 	SP_DEVINFO_DATA dev = {};
 	if (!FindNode(reference, set, dev, error))
@@ -685,7 +704,8 @@ SwitchOutcome SwitchSinkDriver(const std::string& reference, SinkDriver target, 
 	return switched ? SwitchOutcome::Switched : SwitchOutcome::Failed;
 }
 
-SwitchOutcome ReloadSinkDriver(const std::string& reference, SwitchReport& report, std::string& error)
+SwitchOutcome ReloadSinkDriver(const std::string& reference, SwitchReport& report, std::string& error,
+							   bool force)
 {
 	report = {};
 	SinkDriverState state;
@@ -705,13 +725,16 @@ SwitchOutcome ReloadSinkDriver(const std::string& reference, SwitchReport& repor
 		return SwitchOutcome::Failed;
 	}
 
-	std::string paused;
-	if (!EnsureSinkIdle(reference, state.instanceId, paused, error))
+	if (!force)
 	{
+		std::string paused;
+		if (!EnsureSinkIdle(reference, state.instanceId, paused, error))
+		{
+			report.pausedPlayer = paused;
+			return SwitchOutcome::PlaysAudio;
+		}
 		report.pausedPlayer = paused;
-		return SwitchOutcome::PlaysAudio;
 	}
-	report.pausedPlayer = paused;
 
 	HDEVINFO set = INVALID_HANDLE_VALUE;
 	SP_DEVINFO_DATA dev = {};

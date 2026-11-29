@@ -58,6 +58,7 @@ struct Job
 	std::wstring setupExe;
 	bool removeSettings = false;
 	bool openSettings = true;
+	InstallOptions options;
 	bool started = false;
 	HWND sheet = nullptr;
 	HWND progressPage = nullptr;
@@ -206,7 +207,7 @@ void RunWorker(Job* job)
 	{
 		if (job->mode == Mode::Install)
 		{
-			result = Install(job->installDir, job->setupExe, job->sheet, log);
+			result = Install(job->installDir, job->setupExe, job->sheet, job->options, log);
 		}
 		else
 		{
@@ -466,14 +467,6 @@ INT_PTR CALLBACK LocationProc(HWND page, UINT message, WPARAM wParam, LPARAM lPa
 					return PageResult(page, 1);
 				}
 				job->installDir = normalized;
-			}
-			std::wstring running;
-			if (IsToolRunning(running))
-			{
-				const std::wstring text =
-					running + L" is running. Close the OpenA2DP tools, then run setup again.";
-				MessageBoxW(page, text.c_str(), L"OpenA2DP Setup", MB_OK | MB_ICONWARNING);
-				return PageResult(page, 1);
 			}
 			return PageResult(page, 0);
 		}
@@ -846,12 +839,117 @@ int RunUninstall(const std::wstring& setupExe)
 	return job.result.success ? 0 : 1;
 }
 
+int RunSilentInstall(const std::wstring& setupExe, const std::wstring& requestedDir,
+					 const InstallOptions& options)
+{
+	Job job;
+	job.mode = Mode::Install;
+	job.setupExe = setupExe;
+	job.options = options;
+	const Log log = [&job](const std::wstring& line) {
+		std::lock_guard<std::mutex> lock(job.mutex);
+		job.log += line;
+		job.log += L"\r\n";
+	};
+	if (!requestedDir.empty())
+	{
+		std::wstring error;
+		if (!ValidateInstallDir(requestedDir, job.installDir, error))
+		{
+			job.result.message = error;
+			job.status = error;
+			WriteLog(job);
+			return 1;
+		}
+	}
+	else
+	{
+		InstallInfo info;
+		job.installDir = ReadInstallInfo(info) ? info.installDir : DefaultInstallDir();
+	}
+	if (job.installDir.empty())
+	{
+		job.result.message = L"The install folder could not be located.";
+		job.status = job.result.message;
+		WriteLog(job);
+		return 1;
+	}
+	try
+	{
+		job.result = Install(job.installDir, setupExe, nullptr, options, log);
+	}
+	catch (const std::exception& failure)
+	{
+		job.result = {};
+		job.result.message = L"Setup failed unexpectedly: " + Tools::Widen(failure.what());
+	}
+	catch (...)
+	{
+		job.result = {};
+		job.result.message = L"Setup failed unexpectedly.";
+	}
+	job.status = job.result.message;
+	WriteLog(job);
+	return job.result.success ? 0 : 1;
+}
+
+int RunSilentUninstall()
+{
+	Job job;
+	job.mode = Mode::Uninstall;
+	InstallInfo info;
+	if (!ReadInstallInfo(info) || info.installDir.empty())
+	{
+		job.result.message = L"OpenA2DP is not installed on this PC.";
+		job.status = job.result.message;
+		WriteLog(job);
+		return 1;
+	}
+	job.installDir = info.installDir;
+	const Log log = [&job](const std::wstring& line) {
+		std::lock_guard<std::mutex> lock(job.mutex);
+		job.log += line;
+		job.log += L"\r\n";
+	};
+	try
+	{
+		job.result = Uninstall(job.installDir, false, log);
+	}
+	catch (const std::exception& failure)
+	{
+		job.result = {};
+		job.result.message = L"Setup failed unexpectedly: " + Tools::Widen(failure.what());
+	}
+	catch (...)
+	{
+		job.result = {};
+		job.result.message = L"Setup failed unexpectedly.";
+	}
+	job.status = job.result.message;
+	WriteLog(job);
+	if (job.result.success)
+	{
+		if (!SpawnCleanup(job.installDir))
+		{
+			const std::wstring installedSetup = job.installDir + L"\\" + kSetupExeName;
+			(void)MoveFileExW(installedSetup.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+		}
+	}
+	return job.result.success ? 0 : 1;
+}
+
 void Usage()
 {
 	MessageBoxW(nullptr,
 				L"OpenA2dpSetup.exe installs or updates OpenA2DP.\n\n"
 				L"OpenA2dpSetup.exe /uninstall removes OpenA2DP and returns every headset to the "
 				L"Windows driver.\n\n"
+				L"Silent options:\n"
+				L"  /install /silent [/dir <folder>] [/stage] [/trust]\n"
+				L"  /uninstall /silent\n\n"
+				L"/stage installs the files and stages the package without restarting a headset. "
+				L"/trust accepts this build's test signing certificate without asking; only use it "
+				L"for a build you trust.\n\n"
 				L"Remove OpenA2DP from Settings > Apps to run the uninstaller.",
 				L"OpenA2DP Setup", MB_OK | MB_ICONINFORMATION);
 }
@@ -871,21 +969,55 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 		return 2;
 	}
 	bool uninstall = false;
+	bool silent = false;
+	bool stage = false;
+	bool trust = false;
+	std::wstring directory;
 	for (int index = 1; index < argumentCount; ++index)
 	{
-		if (_wcsicmp(arguments[index], L"/cleanup") == 0)
+		const wchar_t* argument = arguments[index];
+		if (_wcsicmp(argument, L"/cleanup") == 0)
 		{
-			const std::wstring directory = index + 1 < argumentCount ? arguments[index + 1] : L"";
+			const std::wstring cleanupDir = index + 1 < argumentCount ? arguments[index + 1] : L"";
 			const DWORD processId =
 				index + 2 < argumentCount ? static_cast<DWORD>(_wtoi(arguments[index + 2])) : 0;
 			LocalFree(arguments);
-			return CleanupMode(directory, processId);
+			return CleanupMode(cleanupDir, processId);
 		}
-		if (_wcsicmp(arguments[index], L"/uninstall") == 0)
+		if (_wcsicmp(argument, L"/uninstall") == 0)
 		{
 			uninstall = true;
 		}
-		else if (_wcsicmp(arguments[index], L"/help") == 0 || _wcsicmp(arguments[index], L"/?") == 0)
+		else if (_wcsicmp(argument, L"/install") == 0)
+		{
+			uninstall = false;
+		}
+		else if (_wcsicmp(argument, L"/silent") == 0)
+		{
+			silent = true;
+		}
+		else if (_wcsicmp(argument, L"/stage") == 0)
+		{
+			stage = true;
+		}
+		else if (_wcsicmp(argument, L"/trust") == 0)
+		{
+			trust = true;
+		}
+		else if (_wcsicmp(argument, L"/dir") == 0)
+		{
+			if (index + 1 >= argumentCount)
+			{
+				LocalFree(arguments);
+				if (!silent)
+				{
+					Usage();
+				}
+				return 2;
+			}
+			directory = arguments[++index];
+		}
+		else if (_wcsicmp(argument, L"/help") == 0 || _wcsicmp(argument, L"/?") == 0)
 		{
 			LocalFree(arguments);
 			Usage();
@@ -894,17 +1026,35 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 		else
 		{
 			LocalFree(arguments);
-			Usage();
+			if (!silent)
+			{
+				Usage();
+			}
 			return 2;
 		}
 	}
 	LocalFree(arguments);
 
+	if (!silent && (stage || trust || !directory.empty()))
+	{
+		MessageBoxW(nullptr, L"/stage, /trust and /dir need /silent.", L"OpenA2DP Setup",
+					MB_OK | MB_ICONWARNING);
+		return 2;
+	}
+	if (silent && uninstall && (stage || trust || !directory.empty()))
+	{
+		return 2;
+	}
+
 	if (!IsElevated())
 	{
-		MessageBoxW(nullptr, L"OpenA2DP setup needs an elevated prompt. Right-click the setup file and "
-							 L"choose \"Run as administrator\".",
-					L"OpenA2DP Setup", MB_OK | MB_ICONERROR);
+		if (!silent)
+		{
+			MessageBoxW(nullptr,
+						L"OpenA2DP setup needs an elevated prompt. Right-click the setup file and "
+						L"choose \"Run as administrator\".",
+						L"OpenA2DP Setup", MB_OK | MB_ICONERROR);
+		}
 		return 1;
 	}
 
@@ -915,8 +1065,11 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 	}
 	if (GetLastError() == ERROR_ALREADY_EXISTS)
 	{
-		MessageBoxW(nullptr, L"OpenA2DP Setup is already running.", L"OpenA2DP Setup",
-					MB_OK | MB_ICONINFORMATION);
+		if (!silent)
+		{
+			MessageBoxW(nullptr, L"OpenA2DP Setup is already running.", L"OpenA2DP Setup",
+						MB_OK | MB_ICONINFORMATION);
+		}
 		CloseHandle(mutex);
 		return 1;
 	}
@@ -929,10 +1082,24 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
 	const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 	const std::wstring setupExe = ModulePath();
-	const int code = setupExe.empty()
-						 ? 1
-						 : (uninstall ? OpenA2dp::Setup::RunUninstall(setupExe)
-									  : OpenA2dp::Setup::RunInstall(setupExe));
+	int code = 1;
+	if (!setupExe.empty())
+	{
+		if (silent)
+		{
+			OpenA2dp::Setup::InstallOptions options;
+			options.silent = true;
+			options.stageOnly = stage;
+			options.trustTestCertificate = trust;
+			code = uninstall ? OpenA2dp::Setup::RunSilentUninstall()
+							 : OpenA2dp::Setup::RunSilentInstall(setupExe, directory, options);
+		}
+		else
+		{
+			code = uninstall ? OpenA2dp::Setup::RunUninstall(setupExe)
+							 : OpenA2dp::Setup::RunInstall(setupExe);
+		}
+	}
 	if (SUCCEEDED(com))
 	{
 		CoUninitialize();

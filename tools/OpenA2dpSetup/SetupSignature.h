@@ -17,10 +17,12 @@ struct PackageTrust
 	bool added = false;
 };
 
-// Verifies the extracted driver package, asks before trusting an untrusted signer, and refuses a
-// test-signed package on a machine that does not accept test signing. Nothing is installed here.
-bool PrepareDriverPackage(const std::wstring& packageDir, HWND owner, PackageTrust& trust,
-						  const Log& log, std::wstring& error);
+// Verifies the extracted driver package and refuses a test-signed package on a machine that does
+// not accept test signing. An untrusted self-signed test signer is added to the Root store when
+// `autoTrust` asks for it, or after the user agrees; a silent install without `autoTrust` fails
+// instead of showing a prompt. Nothing is installed here.
+bool PrepareDriverPackage(const std::wstring& packageDir, HWND owner, bool allowPrompt,
+						  bool autoTrust, PackageTrust& trust, const Log& log, std::wstring& error);
 
 // Removes a signer this installer added, by SHA-256 thumbprint. A certificate that is already
 // gone is not an error.

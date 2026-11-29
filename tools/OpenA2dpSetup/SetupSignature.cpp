@@ -245,8 +245,8 @@ bool IsUntrustedRoot(HRESULT status)
 
 } // namespace
 
-bool PrepareDriverPackage(const std::wstring& packageDir, HWND owner, PackageTrust& trust,
-						  const Log& log, std::wstring& error)
+bool PrepareDriverPackage(const std::wstring& packageDir, HWND owner, bool allowPrompt,
+						  bool autoTrust, PackageTrust& trust, const Log& log, std::wstring& error)
 {
 	trust = {};
 	error.clear();
@@ -323,19 +323,33 @@ bool PrepareDriverPackage(const std::wstring& packageDir, HWND owner, PackageTru
 		return false;
 	}
 
-	const std::wstring prompt =
-		L"The OpenA2DP driver is signed by:\n\n    " + trust.signer +
-		L"\n\nThis certificate is not trusted on this PC. Windows will not load a test-signed "
-		L"kernel driver until its signing certificate is trusted, so setup can add it to the "
-		L"LocalMachine Root store.\n\n"
-		L"Only continue if you built this package or trust where it came from.\n\n"
-		L"Trust this certificate?";
-	if (MessageBoxW(owner, prompt.c_str(), L"Trust the OpenA2DP driver certificate?",
-					MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+	if (!allowPrompt)
 	{
-		CertFreeCertificateContext(certificate);
-		error = L"The driver certificate was not trusted, so nothing was installed.";
-		return false;
+		if (!autoTrust)
+		{
+			CertFreeCertificateContext(certificate);
+			error = L"The driver certificate is not trusted on this PC. A silent install cannot ask: "
+					L"run setup interactively once, or pass /trust to trust this test signer.";
+			return false;
+		}
+		log(L"Trusting the test driver certificate as requested by /trust...");
+	}
+	else
+	{
+		const std::wstring prompt =
+			L"The OpenA2DP driver is signed by:\n\n    " + trust.signer +
+			L"\n\nThis certificate is not trusted on this PC. Windows will not load a test-signed "
+			L"kernel driver until its signing certificate is trusted, so setup can add it to the "
+			L"LocalMachine Root store.\n\n"
+			L"Only continue if you built this package or trust where it came from.\n\n"
+			L"Trust this certificate?";
+		if (MessageBoxW(owner, prompt.c_str(), L"Trust the OpenA2DP driver certificate?",
+						MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+		{
+			CertFreeCertificateContext(certificate);
+			error = L"The driver certificate was not trusted, so nothing was installed.";
+			return false;
+		}
 	}
 	if (!AddToRoot(certificate, error))
 	{

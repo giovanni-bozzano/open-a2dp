@@ -80,14 +80,18 @@ struct SwitchReport
 // and Windows refuses to restart a node with an outstanding open, so that program is paused
 // first (see SinkPlayback.h): the audio engine, not the driver, owns the handle. A program that
 // cannot be paused makes the switch refuse before anything is touched, and `error` names it.
+// `force` skips the pause-and-wait gate: the caller has already stopped the audio engine that
+// holds the node. It is for the installer, which stops Windows Audio first; the tools keep the
+// default so a switch never drops a playing program without asking.
 SwitchOutcome SwitchSinkDriver(const std::string& reference, SinkDriver target, SwitchReport& report,
-							   std::string& error);
+							   std::string& error, bool force = false);
 
 // Reloads the driver image on a sink that is already on OpenA2dp, so a package staged by an
 // update loads now instead of at the next reconnect. A sink on any other driver is refused: an
 // update must never move a Windows-bound sink to OpenA2DP. Like a switch, a program rendering to
 // the sink is paused first, and a program that cannot be paused makes the reload refuse without
 // changing the node.
-SwitchOutcome ReloadSinkDriver(const std::string& reference, SwitchReport& report, std::string& error);
+SwitchOutcome ReloadSinkDriver(const std::string& reference, SwitchReport& report, std::string& error,
+							   bool force = false);
 
 } // namespace OpenA2dp::Tools
