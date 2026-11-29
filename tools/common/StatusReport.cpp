@@ -41,6 +41,13 @@ void AppendField(std::string& text, const char* name, uint64_t value)
 	text += line;
 }
 
+void AppendField(std::string& text, const char* name, const char* value)
+{
+	char line[128] = {};
+	std::snprintf(line, sizeof(line), "  %-28s %s\n", name, value);
+	text += line;
+}
+
 std::string Format(const char* format, ...)
 {
 	char buffer[256] = {};
@@ -198,7 +205,7 @@ void AppendDriver(std::string& text, const Ioctl::VersionInfo& version)
 	}
 	AppendLine(text, "driver",
 			   Format("ABI %u, version %s, max frame %u B, rings PCM %u B, frames %u B", version.abiVersion,
-					  DriverVersionText(version.driverVersion).c_str(), version.maxFramePayload,
+					  DriverIdentityText(version).c_str(), version.maxFramePayload,
 					  version.maxPcmRingBytes, version.maxFrameRingBytes));
 }
 
@@ -277,6 +284,9 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 		AppendField(text, "version.maxFramePayload", version->maxFramePayload);
 		AppendField(text, "version.maxPcmRingBytes", version->maxPcmRingBytes);
 		AppendField(text, "version.maxFrameRingBytes", version->maxFrameRingBytes);
+		AppendField(text, "version.buildNumber", version->buildNumber);
+		AppendField(text, "version.dirty", version->dirty);
+		AppendField(text, "version.commit", version->commit);
 		for (const uint32_t reserved : version->reserved)
 		{
 			AppendField(text, "version.reserved", reserved);
@@ -395,6 +405,30 @@ std::string CodecListText(uint32_t codecs)
 	if ((codecs & Ioctl::kSinkCodecLdac) != 0)
 	{
 		text += text.empty() ? "LDAC" : ", LDAC";
+	}
+	return text;
+}
+
+std::string DriverIdentityText(const Ioctl::VersionInfo& version)
+{
+	std::string text = DriverVersionText(version.driverVersion);
+	std::string commit;
+	for (const char character : version.commit)
+	{
+		if (character == '\0')
+		{
+			break;
+		}
+		commit += character;
+	}
+	if (!commit.empty())
+	{
+		text += "+g";
+		text += commit;
+		if (version.dirty != 0)
+		{
+			text += ".dirty";
+		}
 	}
 	return text;
 }

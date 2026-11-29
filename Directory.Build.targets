@@ -1,0 +1,10 @@
+<Project>
+  <!-- The product version, commit and dirty flag are generated per project into its IntDir, so
+       projects that build in parallel never write one file. A project opts in by naming the
+       binary its resources describe; the generated files are only rewritten when the identity
+       changes, so an unchanged build does not recompile the resource. -->
+  <Target Name="GenerateOpenA2dpVersion" BeforeTargets="ClCompile;ResourceCompile"
+          Condition="'$(OpenA2dpOriginalFilename)' != ''">
+	<Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(OpenA2dpRoot)scripts\generate-version.ps1&quot; -Output &quot;$(IntDir)OpenA2dpVersion.h&quot; -Resource &quot;$(IntDir)OpenA2dpVersion.rc&quot; -Description &quot;$(OpenA2dpVersionDescription)&quot; -OriginalFilename &quot;$(OpenA2dpOriginalFilename)&quot; -Kind $(OpenA2dpVersionKind)" />
+  </Target>
+</Project>

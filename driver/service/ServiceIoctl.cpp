@@ -1,5 +1,7 @@
 #include "ServiceInternal.h"
 
+#include "OpenA2dpVersion.h"
+
 #include <OpenA2dp/SbcConfig.h>
 
 namespace OpenA2dpDriver::Service
@@ -21,7 +23,13 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		}
 		*out = {};
 		out->abiVersion = Ioctl::kAbiVersion;
-		out->driverVersion = 0x00010000;
+		out->driverVersion = OPENA2DP_VERSION_NUMBER;
+		out->buildNumber = OPENA2DP_BUILD;
+		out->dirty = OPENA2DP_DIRTY;
+		for (uint32_t i = 0; i + 1 < sizeof(out->commit) && OPENA2DP_COMMIT[i] != '\0'; ++i)
+		{
+			out->commit[i] = OPENA2DP_COMMIT[i];
+		}
 		out->maxFramePayload = Ioctl::kMaxFramePayload;
 		out->maxPcmRingBytes = Ioctl::kPcmRingBytes;
 		out->maxFrameRingBytes = Ioctl::kFrameRingBytes;

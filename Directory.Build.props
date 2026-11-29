@@ -35,7 +35,7 @@
 	  <SDLCheck>true</SDLCheck>
 	  <ConformanceMode>true</ConformanceMode>
 	  <MultiProcessorCompilation>true</MultiProcessorCompilation>
-	  <AdditionalIncludeDirectories>$(OpenA2dpRoot)common\include;$(OpenA2dpRoot)codecs\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+	  <AdditionalIncludeDirectories>$(IntDir);$(OpenA2dpRoot)common\include;$(OpenA2dpRoot)codecs\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
 		</ClCompile>
 	  </ItemDefinitionGroup>
 	  <ItemDefinitionGroup Condition="'$(ConfigurationType)' != 'Driver'">

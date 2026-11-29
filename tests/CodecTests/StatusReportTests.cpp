@@ -9,6 +9,7 @@
 
 #include "common/StatusReport.h"
 
+#include <cstring>
 #include <string>
 
 using namespace OpenA2dp;
@@ -61,6 +62,9 @@ Ioctl::VersionInfo Version()
 	Ioctl::VersionInfo version = {};
 	version.abiVersion = Ioctl::kAbiVersion;
 	version.driverVersion = 0x01020003; // 1.2.3: two bytes major/minor, then the 16-bit build
+	version.buildNumber = 508;
+	version.dirty = 1;
+	std::memcpy(version.commit, "7e02e16", 8);
 	version.maxFramePayload = Ioctl::kMaxFramePayload;
 	version.maxPcmRingBytes = Ioctl::kPcmRingBytes;
 	version.maxFrameRingBytes = Ioctl::kFrameRingBytes;
@@ -96,7 +100,7 @@ TEST(StatusReport_FormatsTheSession)
 	CHECK(Contains(report, "endpoint format automatic (every sink format)"));
 	CHECK(Contains(report, "Registered"));
 	CHECK(Contains(report, "packets 12"));
-	CHECK(Contains(report, "ABI " + std::to_string(Ioctl::kAbiVersion) + ", version 1.2.3"));
+	CHECK(Contains(report, "ABI " + std::to_string(Ioctl::kAbiVersion) + ", version 1.2.3+g7e02e16.dirty"));
 	CHECK(Contains(report, "not reported yet") == false);
 	CHECK(Contains(report, "fallback") == false);
 	CHECK(Contains(report, "-- raw fields --") == false);
@@ -388,6 +392,12 @@ TEST(StatusReport_Names)
 	CHECK(std::string(MediaStateName(static_cast<uint32_t>(Ioctl::MediaState::Suspended))) == "Suspended");
 	CHECK(std::string(DriverVersionText(0x01020003)) == "1.2.3");
 	CHECK(std::string(DriverVersionText(0x02010403)) == "2.1.1027");
+	Ioctl::VersionInfo version = Version();
+	CHECK(DriverIdentityText(version) == "1.2.3+g7e02e16.dirty");
+	version.dirty = 0;
+	CHECK(DriverIdentityText(version) == "1.2.3+g7e02e16");
+	version.commit[0] = '\0';
+	CHECK(DriverIdentityText(version) == "1.2.3");
 	const std::string noFormats = FormatListText(0, 0);
 	const std::string noCodecs = CodecListText(0);
 	CHECK(noFormats.empty());

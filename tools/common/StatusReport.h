@@ -29,6 +29,10 @@ std::string CodecListText(uint32_t codecs);
 // "1.2.3" from VersionInfo::driverVersion.
 std::string DriverVersionText(uint32_t driverVersion);
 
+// "1.2.3+g7e02e16", with ".dirty" when the driver was built from a modified tree. The suffix
+// is absent when the driver did not report a commit.
+std::string DriverIdentityText(const Ioctl::VersionInfo& version);
+
 // Splits one report line into its padded label column and the value, so a surface that
 // renders rows instead of text (the settings window) reads the same report the CLI prints.
 // `labelWidth` is the padding the report uses: 16 for the formatted lines, 28 for the raw

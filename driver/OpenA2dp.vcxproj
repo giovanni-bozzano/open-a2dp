@@ -13,6 +13,9 @@
 	<PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
 	<WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>
 	<SignMode>TestSign</SignMode>
+	<OpenA2dpVersionDescription>OpenA2DP Kernel Driver</OpenA2dpVersionDescription>
+	<OpenA2dpOriginalFilename>OpenA2dp.sys</OpenA2dpOriginalFilename>
+	<OpenA2dpVersionKind>driver</OpenA2dpVersionKind>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
@@ -55,6 +58,7 @@
 	<ClCompile Include="audio\*.cpp;config\*.cpp;l2cap\*.cpp;media\*.cpp;service\*.cpp;signaling\*.cpp" />
 	<Inf Include="OpenA2dp.inf" />
 	<FilesToPackage Include="$(TargetPath)" />
+	<ResourceCompile Include="$(IntDir)OpenA2dpVersion.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

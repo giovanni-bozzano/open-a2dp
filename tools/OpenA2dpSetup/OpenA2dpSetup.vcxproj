@@ -3,6 +3,9 @@
 	<ProjectGuid>{6B1E3C2A-4F1D-4C7E-9A11-2D0F6E7A1007}</ProjectGuid>
 	<RootNamespace>OpenA2dpSetup</RootNamespace>
 	<ConfigurationType>Application</ConfigurationType>
+	<OpenA2dpVersionDescription>OpenA2DP Setup</OpenA2dpVersionDescription>
+	<OpenA2dpOriginalFilename>OpenA2dpSetup.exe</OpenA2dpOriginalFilename>
+	<OpenA2dpVersionKind>app</OpenA2dpVersionKind>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
@@ -56,6 +59,7 @@
   </ItemGroup>
   <ItemGroup>
 	<ResourceCompile Include="OpenA2dpSetup.rc" />
+	<ResourceCompile Include="$(IntDir)OpenA2dpVersion.rc" />
 	<ResourceCompile Include="$(IntDir)Payload.rc" />
   </ItemGroup>
   <ItemGroup>

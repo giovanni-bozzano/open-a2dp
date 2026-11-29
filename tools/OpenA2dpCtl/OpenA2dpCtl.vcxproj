@@ -3,6 +3,9 @@
 	<ProjectGuid>{6B1E3C2A-4F1D-4C7E-9A11-2D0F6E7A1004}</ProjectGuid>
 	<RootNamespace>OpenA2dpCtl</RootNamespace>
 	<ConfigurationType>Application</ConfigurationType>
+	<OpenA2dpVersionDescription>OpenA2DP Control Tool</OpenA2dpVersionDescription>
+	<OpenA2dpOriginalFilename>OpenA2dpCtl.exe</OpenA2dpOriginalFilename>
+	<OpenA2dpVersionKind>app</OpenA2dpVersionKind>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
@@ -39,6 +42,7 @@
   <ItemGroup>
 	<!-- The icon OpenA2dpConfig wears too: one file, so the two tools look like one package. -->
 	<ResourceCompile Include="..\common\AppIcon.rc" />
+	<ResourceCompile Include="$(IntDir)OpenA2dpVersion.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

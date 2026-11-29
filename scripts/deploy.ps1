@@ -223,9 +223,16 @@ if (-not $Uninstall) {
     $catalog = Get-ChildItem $package -Filter '*.cat' | Select-Object -First 1
     if (-not $catalog) { throw "No catalog in $package; build first." }
 
-    $driverVer = (Select-String -Path $inf -Pattern '^DriverVer\s*=' | Select-Object -First 1).Line
-    Write-Host "Package: $package"
-    if ($driverVer) { Write-Host $driverVer.Trim() }
+    $driverVer = Select-String -Path $inf -Pattern '^DriverVer\s*=\s*(.+)$' | Select-Object -First 1
+    # The driver's own resource is the identity of the binaries in the package, not of the
+    # working tree: a build made before the last edit keeps the identity it was built with.
+    $product = (Get-Item $sys).VersionInfo.ProductVersion
+    $commit = if ($product -match '\+g([0-9a-f]+)') { $Matches[1] } else { 'unknown' }
+    $dirty = $product.EndsWith('.dirty')
+    $packageVersion = if ($driverVer) { ($driverVer.Matches[1].Trim() -split ',')[-1].Trim() } else { 'unknown' }
+    Write-Host "Package path: $package"
+    Write-Host "Product: $product"
+    Write-Host "Package: $packageVersion (commit $commit, $(if ($dirty) { 'dirty' } else { 'clean' }))"
 
     # Export the test certificate that signed the driver (plain .NET: avoids PS module issues).
     try {

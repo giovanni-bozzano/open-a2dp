@@ -32,6 +32,32 @@ Outputs go to `out\x64\<Configuration>\`:
 | `OpenA2dpConfig.exe` | `tools/OpenA2dpConfig/` | Settings window |
 | `CodecTests.exe` | `tests/CodecTests/` | Host tests, no hardware needed |
 
+## Versioning
+
+The product version is the semver in `VERSION`. `scripts/generate-version.ps1` adds the short
+commit, the commit count and a dirty flag for tracked changes, and writes `OpenA2dpVersion.h`
+and `OpenA2dpVersion.rc` into each project's intermediate directory during the build. Every
+binary carries the result, and the driver returns it from `IOCTL_GET_VERSION`:
+
+| Where | Value |
+|---|---|
+| `FileVersion` | `1.0.0` |
+| `ProductVersion` | `1.0.0+g7e02e16`, with `.dirty` when the tree was modified |
+| `OpenA2dpCtl version` and the status report | `1.0.0+g7e02e16 (build 508)` |
+
+The package version stays the build timestamp in the INF `DriverVer` (`1.yy.MMdd.HHmm`). PnP
+orders packages by it and by the date stamp, and a semver that does not change between
+development builds would leave the installed package in place. The deploy script prints both:
+
+```text
+Product: 1.0.0+g7e02e16 (build 508, clean)
+Package: 1.26.1129.1530 (commit 7e02e16, clean)
+```
+
+Bump `VERSION` for a release. A dirty build cannot be reproduced from the commit it names, so
+it is not evidence for a hardware test; quote its identity as-is instead. Running
+`scripts/generate-version.ps1` without arguments prints the current identity.
+
 Warnings are errors. The vendored encoders are checked separately:
 
 ```powershell
