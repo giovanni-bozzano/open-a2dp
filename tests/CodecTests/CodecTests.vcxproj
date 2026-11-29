@@ -32,7 +32,8 @@
 	<ClCompile Include="AacStreamEncoderTests.cpp" />
 	<ClCompile Include="AptxStreamEncoderTests.cpp" />
 	<ClCompile Include="LdacTests.cpp" />
-	<ClCompile Include="AptxHdStreamEncoderTests.cpp" />
+	    <ClCompile Include="AptxHdStreamEncoderTests.cpp" />
+    <ClCompile Include="ServicePipelineTests.cpp" />
 	<ClCompile Include="CommonTests.cpp" />
 	<ClCompile Include="ConfigFileTests.cpp" />
 	<ClCompile Include="AvdtpSourceTests.cpp" />

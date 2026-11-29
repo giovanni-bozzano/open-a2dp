@@ -1,0 +1,412 @@
+#include "TestFramework.h"
+
+#include <OpenA2dp/AacCodec.h>
+#include <OpenA2dp/AacStreamEncoder.h>
+#include <OpenA2dp/Aptx.h>
+#include <OpenA2dp/AptxCodec.h>
+#include <OpenA2dp/AptxHd.h>
+#include <OpenA2dp/AptxHdCodec.h>
+#include <OpenA2dp/AptxHdStreamEncoder.h>
+#include <OpenA2dp/AptxStreamEncoder.h>
+#include <OpenA2dp/FrameRecord.h>
+#include <OpenA2dp/LdacCodec.h>
+#include <OpenA2dp/LdacStreamEncoder.h>
+#include <OpenA2dp/Rtp.h>
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+using namespace OpenA2dp;
+
+// Simulated service -> driver path. The stream encoders run on a 10 ms media clock fed from a
+// PCM ring, their records are consumed with the same timestamp accounting as
+// BuildServicePacket, and the resulting RTP packets are checked as the sink's timeline: every
+// packet starts where the previous one ended, plus the clock skip it carries.
+
+namespace {
+
+struct TestRing {
+	alignas(64) uint8_t header[sizeof(RingHeader)];
+	std::vector<uint8_t> data;
+	RingBufferView view;
+
+	explicit TestRing(uint32_t capacity) : data(capacity)
+	{
+		RingBufferView::Initialize(reinterpret_cast<RingHeader*>(header), capacity);
+		view = RingBufferView(reinterpret_cast<RingHeader*>(header), data.data());
+	}
+};
+
+struct Packet {
+	uint16_t sequence = 0;
+	uint32_t timestamp = 0;
+	uint32_t samples = 0;
+	uint32_t skipped = 0;
+	uint32_t silence = 0;
+	uint32_t payloadBytes = 0;
+	uint32_t flags = 0;
+};
+
+struct Timeline {
+	std::vector<Packet> packets;
+	uint16_t sequence = 0;
+	uint32_t timestamp = 0; // where the next packet starts, after applying its skip
+	uint64_t samples = 0;
+	uint64_t skipped = 0;
+	uint64_t silence = 0;
+};
+
+// Stereo tone, 16-bit or 24-in-32, left-justified like the endpoint writes it.
+void FeedPcm(TestRing& ring, uint32_t frames, uint32_t rate, bool wide, uint32_t& phase)
+{
+	std::vector<uint8_t> bytes(static_cast<size_t>(frames) * (wide ? 8u : 4u));
+	uint8_t* out = bytes.data();
+	for (uint32_t i = 0; i < frames; ++i) {
+		const double angle = 2.0 * 3.14159265358979323846 * 440.0 * phase / rate;
+		const int16_t left = static_cast<int16_t>(std::sin(angle) * 12000.0);
+		const int16_t right = static_cast<int16_t>(std::cos(angle) * 9000.0);
+		++phase;
+		if (wide) {
+			const int32_t samples[2] = {static_cast<int32_t>(left) * 65536,
+										static_cast<int32_t>(right) * 65536};
+			std::memcpy(out, samples, sizeof(samples));
+			out += sizeof(samples);
+		} else {
+			const int16_t samples[2] = {left, right};
+			std::memcpy(out, samples, sizeof(samples));
+			out += sizeof(samples);
+		}
+	}
+	REQUIRE(ring.view.Write(bytes.data(), static_cast<uint32_t>(bytes.size())));
+}
+
+// Consumes every complete record like BuildServicePacket: the skip moves the clock before the
+// header, the record's samples move it once the packet is accepted. A packet is one record.
+void Drain(TestRing& frames, Timeline& timeline)
+{
+	uint8_t storage[Ioctl::kMaxFrameRecordBytes];
+	uint8_t packet[Ioctl::kMediaMaxMtu];
+	FrameRecord::Record record;
+	while (FrameRecord::Read(frames.view, storage, sizeof(storage), record) ==
+		   FrameRecord::ReadResult::Record) {
+		CHECK(record.samples > 0);
+		CHECK(record.samples <= 4096);
+		CHECK(record.silenceSamples <= record.samples);
+		CHECK(record.payloadLength > 0);
+		CHECK(record.payloadLength <= Ioctl::kMaxFramePayload);
+
+		timeline.timestamp += record.skippedSamples;
+
+		Rtp::Header header = {};
+		header.sequence = timeline.sequence;
+		header.timestamp = timeline.timestamp;
+		header.ssrc = 1;
+		header.payloadType = Rtp::kDynamicPayloadType;
+		const size_t headerBytes = Rtp::Write(header, packet, sizeof(packet));
+		REQUIRE(headerBytes == Rtp::kHeaderSize);
+		REQUIRE(headerBytes + record.payloadLength <= sizeof(packet));
+		std::memcpy(packet + headerBytes, record.payload, record.payloadLength);
+		CHECK(headerBytes + record.payloadLength <= Ioctl::kMediaMaxMtu);
+
+		Packet info;
+		info.sequence = header.sequence;
+		info.timestamp = header.timestamp;
+		info.samples = record.samples;
+		info.skipped = record.skippedSamples;
+		info.silence = record.silenceSamples;
+		info.payloadBytes = record.payloadLength;
+		info.flags = record.flags;
+		timeline.packets.push_back(info);
+
+		++timeline.sequence;
+		timeline.timestamp += record.samples;
+		timeline.samples += record.samples;
+		timeline.skipped += record.skippedSamples;
+		timeline.silence += record.silenceSamples;
+	}
+}
+
+// Runs the service the way WAIT_EVENT does: one pump per 10 ms tick, with the audio copy feeding
+// the same interval. The ring starts with the preroll plus two ticks, so a healthy stream never
+// finds its PCM missing.
+template <typename Stream>
+void RunStream(Stream& stream, uint32_t rate, uint32_t ticks, bool wide, TestRing& pcm,
+			   TestRing& frames, Timeline& timeline, uint32_t& phase)
+{
+	const uint32_t tickSamples = rate / 100;
+	const uint32_t preroll = rate * Ioctl::EffectivePrerollMs(0) / 1000;
+	FeedPcm(pcm, preroll + 2 * tickSamples, rate, wide, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 1; tick <= ticks; ++tick) {
+		FeedPcm(pcm, tickSamples, rate, wide, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+}
+
+// The sink's view: packets tile the timeline without gaps or overlaps, and the encoded timeline
+// stays within a codec delay of the service clock.
+void CheckTimeline(const Timeline& timeline, uint64_t target, uint64_t tolerance)
+{
+	REQUIRE(!timeline.packets.empty());
+	uint32_t expected = 0;
+	for (size_t i = 0; i < timeline.packets.size(); ++i) {
+		const Packet& packet = timeline.packets[i];
+		expected += packet.skipped;
+		CHECK_EQ(packet.timestamp, expected);
+		expected += packet.samples;
+		CHECK_EQ(packet.sequence, static_cast<uint16_t>(i));
+		CHECK(packet.samples > 0);
+		CHECK(packet.silence <= packet.samples);
+		CHECK(packet.payloadBytes > 0);
+		CHECK(packet.payloadBytes <= Ioctl::kMaxFramePayload);
+		CHECK(packet.payloadBytes + Rtp::kHeaderSize <= Ioctl::kMediaMaxMtu);
+		CHECK_EQ(packet.flags,
+				 i == 0 ? static_cast<uint32_t>(Ioctl::kFrameFlagDiscontinuity) : 0u);
+	}
+
+	// The service encodes whole units, so it may run one unit past the clock; the encoder may
+	// also still hold one or two units. Both ends have to stay inside that band.
+	const uint64_t sent = timeline.samples + timeline.skipped;
+	CHECK(sent <= target + tolerance);
+	CHECK(sent + tolerance >= target);
+}
+
+std::unique_ptr<IA2dpEncoder> MakeAacEncoder()
+{
+	Aac::Params params;
+	params.sampleRate = 44100;
+	params.channels = 2;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+
+	uint8_t ie[Aac::kIeLength] = {};
+	Aac::WriteIe(params, ie);
+
+	A2dpCodecConfig config = {};
+	config.codec = CodecType::Aac;
+	config.ieLength = static_cast<uint8_t>(sizeof(ie));
+	std::memcpy(config.ie, ie, sizeof(ie));
+
+	AacCodec codec;
+	std::unique_ptr<IA2dpEncoder> encoder;
+	if (FAILED(codec.CreateEncoder(config, encoder))) {
+		return nullptr;
+	}
+	return encoder;
+}
+
+std::unique_ptr<IA2dpEncoder> MakeAptxEncoder()
+{
+	uint8_t ie[Aptx::kIeLength] = {};
+	Aptx::WriteIe(Aptx::kSampleRate44100, ie);
+
+	A2dpCodecConfig config = {};
+	config.codec = CodecType::Vendor;
+	config.ieLength = static_cast<uint8_t>(sizeof(ie));
+	std::memcpy(config.ie, ie, sizeof(ie));
+
+	AptxCodec codec;
+	std::unique_ptr<IA2dpEncoder> encoder;
+	if (FAILED(codec.CreateEncoder(config, encoder))) {
+		return nullptr;
+	}
+	return encoder;
+}
+
+std::unique_ptr<IA2dpEncoder> MakeAptxHdEncoder()
+{
+	uint8_t ie[AptxHd::kIeLength] = {};
+	AptxHd::WriteIe(AptxHd::kSampleRate44100, ie);
+
+	A2dpCodecConfig config = {};
+	config.codec = CodecType::Vendor;
+	config.ieLength = static_cast<uint8_t>(sizeof(ie));
+	std::memcpy(config.ie, ie, sizeof(ie));
+
+	AptxHdCodec codec;
+	std::unique_ptr<IA2dpEncoder> encoder;
+	if (FAILED(codec.CreateEncoder(config, encoder))) {
+		return nullptr;
+	}
+	return encoder;
+}
+
+std::unique_ptr<IA2dpEncoder> MakeLdacEncoder(uint8_t quality)
+{
+	uint8_t ie[Ldac::kIeLength] = {};
+	Ldac::WriteIe(Ldac::kSampleRate44100, Ldac::kChannelStereo, ie);
+
+	A2dpCodecConfig config = {};
+	config.codec = CodecType::Vendor;
+	config.ieLength = static_cast<uint8_t>(sizeof(ie));
+	std::memcpy(config.ie, ie, sizeof(ie));
+
+	LdacCodec codec(quality);
+	std::unique_ptr<IA2dpEncoder> encoder;
+	if (FAILED(codec.CreateEncoder(config, encoder))) {
+		return nullptr;
+	}
+	return encoder;
+}
+
+} // namespace
+
+TEST(ServicePipeline_AacTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
+	// The encoder holds two access units, so the records trail the clock by that much.
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 3 * Ioctl::kAacSamplesPerFrame);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, static_cast<uint32_t>(Ioctl::kAacSamplesPerFrame));
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+TEST(ServicePipeline_AptxTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	AptxStreamParams params;
+	params.sampleRate = 44100;
+	AptxStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxEncoder(), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
+
+	// Ten-millisecond records at 44.1 kHz: 110 or 111 frames, with the remainder carried.
+	for (const Packet& packet : timeline.packets) {
+		CHECK(packet.samples >= 440 && packet.samples <= 444);
+		CHECK_EQ(packet.samples % 4, uint32_t{0});
+		CHECK_EQ(packet.payloadBytes, packet.samples); // four bytes per four samples
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+TEST(ServicePipeline_AptxHdTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	AptxHdStreamParams params;
+	params.sampleRate = 44100;
+	AptxHdStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxHdEncoder(), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, true, pcm, frames, timeline, phase);
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK(packet.samples >= 440 && packet.samples <= 444);
+		CHECK_EQ(packet.samples % 4, uint32_t{0});
+		CHECK_EQ(packet.payloadBytes, packet.samples * 6 / 4); // six bytes per four samples
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+TEST(ServicePipeline_LdacMobileTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	LdacStreamParams params;
+	params.sampleRate = 44100;
+	params.quality = Ldac::kQualityMobile;
+	LdacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeLdacEncoder(Ldac::kQualityMobile), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
+	// Mobile quality packs six frames, leaving up to five 128-sample units pending.
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 768);
+
+	// Six frames is what the mobile fix restores; high quality would produce 256-sample records.
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, uint32_t{768});
+		CHECK_EQ(packet.payloadBytes, uint32_t{660});
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+// The service is held off while the driver keeps producing PCM, then the driver trims the ring
+// to the lead it still needs. The service must resume at that lead and carry the skipped clock
+// into a record, so the sink's timestamp jumps past the gap instead of the gap becoming a burst
+// of silence.
+TEST(ServicePipeline_AacStallSkipsTheGap)
+{
+	TestRing pcm(512 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+	constexpr uint32_t kRate = 44100;
+	const uint32_t tickSamples = kRate / 100;
+	const uint32_t preroll = kRate * Ioctl::EffectivePrerollMs(0) / 1000;
+
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+
+	Timeline timeline;
+	FeedPcm(pcm, preroll + 2 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 1; tick <= 30; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	// 300 ms without a service wake; the driver keeps writing the audio it hears. The AAC
+	// encoder holds two access units, so the first two records after the freeze are pre-stall
+	// audio and only the third belongs to the block fed after the restart.
+	const size_t beforeStall = timeline.packets.size();
+	for (uint32_t tick = 31; tick <= 60; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+	}
+	const uint32_t keep = preroll * 2 * sizeof(int16_t);
+	const uint32_t readable = pcm.view.ReadableBytes();
+	REQUIRE(readable > keep);
+	REQUIRE(pcm.view.Discard(readable - keep) == readable - keep);
+
+	for (uint32_t tick = 61; tick <= 100; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 3 * Ioctl::kAacSamplesPerFrame);
+	CHECK(timeline.skipped >= kRate * 200 / 1000);
+	CHECK(timeline.skipped <= kRate * 300 / 1000);
+	CHECK_EQ(timeline.silence, uint64_t{0});
+
+	// The skip belongs to the first block fed after the restart, whose unit comes out two
+	// records later. Attaching it to whatever unit happens to be released first would move the
+	// RTP clock past the gap at the wrong point in the stream.
+	REQUIRE(timeline.packets.size() >= beforeStall + 3);
+	CHECK_EQ(timeline.packets[beforeStall].skipped, uint32_t{0});
+	CHECK_EQ(timeline.packets[beforeStall + 1].skipped, uint32_t{0});
+	CHECK(timeline.packets[beforeStall + 2].skipped > 0);
+}
