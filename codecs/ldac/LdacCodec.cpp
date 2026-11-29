@@ -54,10 +54,12 @@ public:
 										 &streamBytes, &frames);
 		if (result != 0 || streamBytes < 0 || static_cast<size_t>(streamBytes) > kMaxFrameBytes) {
 			// The library documents that continuing after an error means closing the handle and
-			// initialising it again; the frames it was carrying are lost either way.
+			// initialising it again. The frames it was carrying are lost; the caller counts the
+			// input anyway, so the timeline keeps the gap. A reopen that fails leaves the stream
+			// without an encoder, which is the only reason to stop it here.
 			++errors_;
 			initialised_ = Reopen();
-			return E_FAIL;
+			return initialised_ ? S_OK : E_FAIL;
 		}
 		// Nothing to hand back yet: the encoder is buffering frames until a media packet is
 		// full. The samples were consumed, which is why the caller counts them anyway. How many
