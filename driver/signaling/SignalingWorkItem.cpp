@@ -103,7 +103,27 @@ static bool ProviderCodec(uint32_t codecValue) noexcept
 		codecValue == Ioctl::kCodecAptxLl;
 }
 
-static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t& codecValue)
+// The first gate a forced codec fails, in the order the selection checks them: the provider that
+// supplies its encoder, the sink's advertisement, then the format it needs. The user named this
+// codec, so the gate is worth naming: without it, a forced codec that cannot run looks exactly
+// like a setting that was ignored.
+static const char* RefusedReason(bool registered, bool advertised, const char* format)
+{
+	if (!registered)
+	{
+		return "the encoder service has not registered it";
+	}
+	if (!advertised)
+	{
+		return "the sink does not advertise it";
+	}
+	return format;
+}
+
+// `logRefusal` is set when the choice was just made, so the gate that refused it is reported once
+// instead of on every event that re-runs this decision.
+static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t& codecValue,
+						 bool logRefusal)
 {
 	Ioctl::Preference preference;
 	{
@@ -140,6 +160,7 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 	const bool forceCodec = (preference.flags & Ioctl::kPreferenceForceCodec) != 0;
 	if (forceCodec)
 	{
+		const char* refusal = nullptr;
 		switch (preference.codec)
 		{
 		case Ioctl::kCodecSbc:
@@ -153,6 +174,11 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				codecValue = Ioctl::kCodecLdac;
 				return true;
 			}
+			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecLdac),
+				offers(Ioctl::kSinkCodecLdac),
+				ctx->PinChannels != 2 || !AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample)
+					? "the endpoint is not 16- or 24-bit stereo"
+					: "the link carries less than the 679 bytes per packet LDAC needs");
 			break;
 		case Ioctl::kCodecAptxHd:
 			if (hdUsable)
@@ -161,6 +187,8 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				codecValue = Ioctl::kCodecAptxHd;
 				return true;
 			}
+			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd),
+				offers(Ioctl::kSinkCodecAptxHd), "the endpoint is not 24-bit stereo");
 			break;
 		case Ioctl::kCodecAptx:
 			if (aptxUsable)
@@ -169,6 +197,8 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				codecValue = Ioctl::kCodecAptx;
 				return true;
 			}
+			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecAptx),
+				offers(Ioctl::kSinkCodecAptx), "the endpoint is not 16- or 24-bit stereo");
 			break;
 		case Ioctl::kCodecAptxLl:
 			if (aptxLlUsable)
@@ -177,6 +207,8 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				codecValue = Ioctl::kCodecAptxLl;
 				return true;
 			}
+			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecAptxLl),
+				offers(Ioctl::kSinkCodecAptxLl), "the endpoint is not 16- or 24-bit stereo");
 			break;
 		case Ioctl::kCodecAac:
 			if (ServiceCodecRegistered(ctx, Ioctl::kCodecAac) && offers(Ioctl::kSinkCodecAac))
@@ -185,12 +217,19 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				codecValue = Ioctl::kCodecAac;
 				return true;
 			}
+			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecAac),
+				offers(Ioctl::kSinkCodecAac), nullptr);
 			break;
 		default:
 			return false;
 		}
 		if (!fallback)
 		{
+			if (logRefusal && refusal != nullptr)
+			{
+				OA2DP_WARN(ctx, "Signaling", "%s is forced but cannot run: %s",
+					CodecValueName(preference.codec), refusal);
+			}
 			return false;
 		}
 	}
@@ -479,7 +518,9 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 		{
 			Avdtp::CodecType desired;
 			uint32_t desiredValue = 0;
-			if (DesiredCodec(ctx, desired, desiredValue))
+			// The close is this decision's last chance to be read back, so a forced codec that
+			// cannot run is named here too; this branch runs once per close.
+			if (DesiredCodec(ctx, desired, desiredValue, true))
 			{
 				OA2DP_INFO(ctx, "Signaling", "stream closed; rediscovering to negotiate %s",
 					CodecValueName(desiredValue));
@@ -514,7 +555,7 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	}
 	Avdtp::CodecType desired;
 	uint32_t desiredValue = 0;
-	if (!DesiredCodec(ctx, desired, desiredValue))
+	if (!DesiredCodec(ctx, desired, desiredValue, retry))
 	{
 		return;
 	}
