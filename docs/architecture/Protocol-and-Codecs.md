@@ -62,7 +62,10 @@ and rediscovers; a forced codec is left alone.
 
 Sink-initiated configurations are validated against the matching local SEP. SBC
 is checked inside the session. Vendor capabilities are matched by their vendor and
-codec IDs, because AVDTP has one codec type for every vendor codec.
+codec IDs, because AVDTP has one codec type for every vendor codec. A forced
+codec is enforced there too, on the same terms as in the selection: the sink can
+open the connection by itself after a failed discovery, and accepting the codec
+it proposes would run it with no renegotiation to correct it.
 
 Configuration the endpoint cannot serve is refused during negotiation, not at
 media start: `NotSupportedSamplingFrequency`, `NotSupportedChannelMode`,

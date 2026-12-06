@@ -424,6 +424,49 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 
 // The checks an aptX configuration shares: a registered provider, the codec's depth in
 // stereo, and the endpoint's rate among those the sink offered.
+// The Ioctl::kCodec* value a configuration IE describes: the two aptX codecs share
+// Avdtp::CodecType::Vendor, so only their own IE tells them apart. False for a codec this build
+// does not implement.
+static bool IeCodecValue(Avdtp::CodecType codec, const uint8_t* ie, size_t ieLength, uint32_t& codecValue)
+{
+	switch (codec)
+	{
+	case Avdtp::CodecType::Sbc:
+		codecValue = Ioctl::kCodecSbc;
+		return true;
+	case Avdtp::CodecType::Aac:
+		codecValue = Ioctl::kCodecAac;
+		return true;
+	case Avdtp::CodecType::Vendor:
+		break;
+	default:
+		return false;
+	}
+	uint8_t capabilities = 0;
+	uint8_t channelModes = 0;
+	if (Ldac::ParseIe(ie, ieLength, capabilities, channelModes))
+	{
+		codecValue = Ioctl::kCodecLdac;
+		return true;
+	}
+	if (AptxLl::ParseIe(ie, ieLength, capabilities))
+	{
+		codecValue = Ioctl::kCodecAptxLl;
+		return true;
+	}
+	if (AptxHd::ParseIe(ie, ieLength, capabilities))
+	{
+		codecValue = Ioctl::kCodecAptxHd;
+		return true;
+	}
+	if (Aptx::ParseIe(ie, ieLength, capabilities))
+	{
+		codecValue = Ioctl::kCodecAptx;
+		return true;
+	}
+	return false;
+}
+
 static uint8_t ValidateAptxConfiguration(DEVICE_CONTEXT* ctx, uint32_t codecValue, uint16_t bitsPerSample,
 										 uint8_t capabilities)
 {
@@ -452,6 +495,30 @@ static uint8_t ValidateAptxConfiguration(DEVICE_CONTEXT* ctx, uint32_t codecValu
 uint8_t ValidateConfig(void* context, Avdtp::CodecType codec, const uint8_t* ie, size_t ieLength)
 {
 	DEVICE_CONTEXT* ctx = static_cast<DEVICE_CONTEXT*>(context);
+	// The sink can start the connection itself, which is what follows a failed discovery, and it
+	// then configures the stream. Accepting the codec it proposes would run something the stored
+	// preference rules out, with no renegotiation to correct it - the stream simply runs AAC while
+	// SBC is the stored choice. A forced codec is enforced here on the same terms as in
+	// SelectConfig; the sink then either retries or the discovery started by audio decides.
+	Ioctl::Preference preference;
+	{
+		KIRQL irql;
+		KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
+		preference = ctx->Preference;
+		KeReleaseSpinLock(&ctx->PreferenceLock, irql);
+	}
+	if ((preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
+		InterlockedCompareExchange(&ctx->ProviderFallback, 0, 0) == 0)
+	{
+		uint32_t proposed = 0;
+		if (IeCodecValue(codec, ie, ieLength, proposed) && proposed != preference.codec)
+		{
+			OA2DP_WARN(ctx, "AVDTP",
+				"the sink configured %s but the stored preference forces %s; refusing it",
+				CodecValueName(proposed), CodecValueName(preference.codec));
+			return static_cast<uint8_t>(Avdtp::ErrorCode::NotSupportedCodecType);
+		}
+	}
 	if (codec == Avdtp::CodecType::Sbc)
 	{
 		SbcFixed::Params params;
@@ -509,13 +576,6 @@ uint8_t ValidateConfig(void* context, Avdtp::CodecType codec, const uint8_t* ie,
 		{
 			// A sink may configure LL itself, but only a forced preference makes it this
 			// driver's choice; otherwise the user asked for another codec.
-			Ioctl::Preference preference;
-			{
-				KIRQL irql;
-				KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
-				preference = ctx->Preference;
-				KeReleaseSpinLock(&ctx->PreferenceLock, irql);
-			}
 			if ((preference.flags & Ioctl::kPreferenceForceCodec) == 0 ||
 				preference.codec != Ioctl::kCodecAptxLl)
 			{
@@ -591,43 +651,8 @@ bool SelectedCodecValue(DEVICE_CONTEXT* ctx, uint32_t& codecValue)
 	{
 		return false;
 	}
-	switch (ctx->Session.SelectedCodec())
-	{
-	case Avdtp::CodecType::Sbc:
-		codecValue = Ioctl::kCodecSbc;
-		return true;
-	case Avdtp::CodecType::Aac:
-		codecValue = Ioctl::kCodecAac;
-		return true;
-	case Avdtp::CodecType::Vendor:
-		break;
-	default:
-		return false;
-	}
-	uint8_t capabilities = 0;
-	uint8_t channelModes = 0;
-	if (Ldac::ParseIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), capabilities,
-					  channelModes))
-	{
-		codecValue = Ioctl::kCodecLdac;
-		return true;
-	}
-	if (AptxLl::ParseIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), capabilities))
-	{
-		codecValue = Ioctl::kCodecAptxLl;
-		return true;
-	}
-	if (AptxHd::ParseIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), capabilities))
-	{
-		codecValue = Ioctl::kCodecAptxHd;
-		return true;
-	}
-	if (Aptx::ParseIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), capabilities))
-	{
-		codecValue = Ioctl::kCodecAptx;
-		return true;
-	}
-	return false;
+	return IeCodecValue(ctx->Session.SelectedCodec(), ctx->Session.SelectedIe(),
+		ctx->Session.SelectedIeLength(), codecValue);
 }
 
 uint8_t LocalSeidForCodecValue(uint32_t codecValue)
