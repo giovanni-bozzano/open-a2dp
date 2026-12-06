@@ -46,7 +46,9 @@ function Invoke-Git([string[]]$arguments)
         {
             return $null
         }
-        return @($output)
+        # The comma keeps an empty result an empty array instead of letting PowerShell unroll it
+        # to $null, which the callers read as "git failed" and report as a dirty tree.
+        return ,@($output)
     }
     catch
     {
