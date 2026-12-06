@@ -15,7 +15,8 @@ Start-HwTest -Id 'T19' -Title 'Live codec switch in one connection' -Level 'assi
         Assert-CtlOk (Invoke-Ctl 'codec' 'sbc') 'forcing SBC mid-stream' | Out-Null
         Assert-LogMatch -Pattern 'AAC stream selected but the preference wants SBC; closing to renegotiate' `
             -Describe 'the AAC stream closed to renegotiate' -Kernel
-        Assert-LogMatch -Pattern 'stream closed; rediscovering to negotiate SBC' -Describe 'the driver rediscovered for SBC' -Kernel
+        Assert-LogMatch -Pattern 'stream closed; (configuring SBC|rediscovering to negotiate SBC)' `
+            -Describe 'the driver rebuilt the stream as SBC' -Kernel
         Assert-Streaming -Codec 'SBC' -TimeoutSec 45 | Out-Null
         Assert-PacketsAdvancing | Out-Null
         Confirm-Operator 'Was the gap short, with SBC playing afterwards?'

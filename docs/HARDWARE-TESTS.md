@@ -245,7 +245,7 @@ it), reattach.
 1. Service running; `OpenA2dpCtl codec auto`; connect A and play: AAC.
 2. `OpenA2dpCtl codec sbc` while playing. Expect
    `AAC stream selected but the preference wants SBC; closing to renegotiate`,
-   `stream closed; rediscovering to negotiate SBC`, then `configured codec SBC`; a short
+   `stream closed; configuring SBC without rediscovering`, then `configured codec SBC`; a short
    audio gap, SBC audio, and no sink reconnect. If the sink drops the A2DP connection on
    that CLOSE (`signaling channel remote disconnect`), expect
    `signaling channel closed during the codec switch; reconnecting (1/3)` and the same

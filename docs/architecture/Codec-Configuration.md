@@ -112,7 +112,7 @@ settings themselves are listed in [Using OpenA2DP](../USING.md#settings).
 
 | Change | Path |
 |---|---|
-| Codec | The stream closes and rediscovers; the sink keeps its connection |
+| Codec | The stream closes and configures the new codec on the same connection; the sink keeps its connection |
 | A parameter that keeps the codec | SUSPEND to `Open`, RECONFIGURE with the selected SEP, START |
 | A parameter of a codec not running | Stored only; the running stream is untouched |
 | PCM format | The listed formats are rebuilt, the jack is reported unplugged briefly, Windows rebuilds the endpoint, and the new stream renegotiates |

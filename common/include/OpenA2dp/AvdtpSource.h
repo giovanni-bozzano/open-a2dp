@@ -257,6 +257,57 @@ public:
 		return sent;
 	}
 
+	// SET_CONFIGURATION for the sink SEP that best serves the codec of local SEP `localSeid`, built
+	// from the capabilities the last discovery already collected. A codec change closes the stream
+	// and configures the other SEP on the same connection instead of discovering the sink again:
+	// the selector re-runs against that SEP's advertised capabilities, so the configuration carries
+	// the format the endpoint runs at now. 0 when no such SEP was seen - a sink that configured the
+	// stream itself, a codec it did not advertise, a discovery that has not run - which leaves the
+	// caller to rediscover. A refused configuration fails the session the same way, because there is
+	// no candidate list to walk that keeps the format that asked for the change.
+	size_t ConfigureCodec(uint8_t localSeid, uint8_t* out, size_t cap) noexcept
+	{
+		if (state_ != SessionState::Idle || pending_ || selector_ == nullptr || localSeid == 0) {
+			return 0;
+		}
+		const Candidate* best = nullptr;
+		for (size_t i = 0; i < candidateCount_; ++i) {
+			const Candidate& c = candidates_[i];
+			if (c.localSeid == localSeid && c.remoteIeLength != 0 && (best == nullptr || c.score > best->score)) {
+				best = &c;
+			}
+		}
+		if (best == nullptr) {
+			return 0;
+		}
+		uint8_t config[kMaxCodecIe];
+		size_t configLength = 0;
+		const uint32_t score = selector_(selectorContext_, best->codec, best->remoteIe, best->remoteIeLength,
+										 config, configLength);
+		if (score == 0 || configLength == 0 || configLength > kMaxCodecIe) {
+			return 0;
+		}
+		selectedCodec_ = best->codec;
+		remoteSeid_ = best->remoteSeid;
+		localSeid_ = best->localSeid;
+		selectedIeLength_ = configLength;
+		for (size_t i = 0; i < configLength; ++i) {
+			selectedIe_[i] = config[i];
+		}
+		selectedRemoteIeLength_ = best->remoteIeLength;
+		for (size_t i = 0; i < best->remoteIeLength; ++i) {
+			selectedRemoteIe_[i] = best->remoteIe[i];
+		}
+		explicitConfiguration_ = true;
+		state_ = SessionState::Configuring;
+		const size_t sent = SendSelectedConfiguration(out, cap);
+		if (sent == 0) {
+			explicitConfiguration_ = false;
+			state_ = SessionState::Idle;
+		}
+		return sent;
+	}
+
 	// Rebuilds the configuration IE for the selected sink SEP from the capabilities
 	// that SEP advertised and the selector's current input, without changing the
 	// session. This is what a RECONFIGURE should carry after a parameter change: the

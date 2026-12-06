@@ -630,6 +630,20 @@ bool SelectedCodecValue(DEVICE_CONTEXT* ctx, uint32_t& codecValue)
 	return false;
 }
 
+uint8_t LocalSeidForCodecValue(uint32_t codecValue)
+{
+	switch (codecValue)
+	{
+	case Ioctl::kCodecSbc: return Avdtp::kLocalSeid;
+	case Ioctl::kCodecAac: return Avdtp::kLocalAacSeid;
+	case Ioctl::kCodecAptxHd: return Avdtp::kLocalAptxHdSeid;
+	case Ioctl::kCodecAptx: return Avdtp::kLocalAptxSeid;
+	case Ioctl::kCodecLdac: return Avdtp::kLocalLdacSeid;
+	case Ioctl::kCodecAptxLl: return Avdtp::kLocalAptxLlSeid;
+	default: return 0;
+	}
+}
+
 // Refreshes the snapshot GET_STATUS reads without taking SessionLock. Caller holds SessionLock.
 void PublishStatus(DEVICE_CONTEXT* ctx)
 {

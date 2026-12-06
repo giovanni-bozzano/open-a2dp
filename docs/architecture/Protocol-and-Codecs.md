@@ -51,6 +51,11 @@ The session scores the sink's candidate SEPs in that order. A sink that rejects 
 `SET_CONFIGURATION` moves to the next candidate on the same connection, so a
 capable sink that refuses the best codec falls back without a reconnect.
 
+A codec change after `CLOSE` configures the sink SEP the discovery already saw for
+the new codec, from the capabilities it advertised, so a connection is discovered
+once; only a codec that discovery did not see (a provider that registered later)
+is rediscovered.
+
 A codec the sink does not advertise, or whose provider is not registered, is not
 selectable. A late provider registration closes a streaming lower-quality session
 and rediscovers; a forced codec is left alone.

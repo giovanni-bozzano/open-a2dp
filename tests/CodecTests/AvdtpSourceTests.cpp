@@ -625,6 +625,88 @@ TEST(AvdtpSource_RefusedReconfigurationFailsTheSession)
 	CHECK(s.State() == SessionState::Failed);
 }
 
+TEST(AvdtpSource_ConfiguresAnotherCodecWithoutDiscovery)
+{
+	// A codec change after a CLOSE is a SET_CONFIGURATION for the other sink SEP, built from the
+	// capabilities the discovery already collected. Discovering again would cost the sink a second
+	// DISCOVER it does not always answer.
+	SourceSession s = MakeSession();
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+
+	ConnectToOpen(s);
+	REQUIRE(s.SelectedCodec() == CodecType::Aac);
+	REQUIRE(s.Close(cmd, sizeof(cmd)) == 3);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	REQUIRE(s.State() == SessionState::Idle);
+
+	// No local SEP, nothing configured, nothing sent.
+	CHECK_EQ(s.ConfigureCodec(0, cmd, sizeof(cmd)), size_t{0});
+
+	const size_t n = s.ConfigureCodec(kLocalSeid, cmd, sizeof(cmd));
+	REQUIRE(n == 2 + 8 + sizeof(kSbcConfig));
+	CHECK(Header(cmd).signal == Signal::SetConfiguration);
+	CHECK_EQ(cmd[2], uint8_t{3 << 2}); // the SBC sink SEP the discovery saw
+	CHECK_EQ(cmd[3], uint8_t{kLocalSeid << 2});
+	CHECK_EQ(cmd[9], uint8_t{static_cast<uint8_t>(CodecType::Sbc)});
+	CHECK_EQ(cmd[13], uint8_t{kSbcConfig[3]});
+	CHECK(s.State() == SessionState::Configuring);
+	CHECK(s.SelectedCodec() == CodecType::Sbc);
+	CHECK_EQ(s.RemoteSeid(), uint8_t{3});
+
+	// From here the session is the SBC stream: OPEN on the new SEP, and its own capabilities are
+	// what a later reconfiguration re-runs.
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 3);
+	CHECK(Header(cmd).signal == Signal::Open);
+	CHECK_EQ(cmd[2], uint8_t{3 << 2});
+	CHECK_EQ(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)), size_t{0});
+	CHECK(s.State() == SessionState::Open);
+	// A later parameter change re-runs the selector against the SBC SEP's own capabilities.
+	uint8_t ie[kMaxCodecIe];
+	size_t ieLength = 0;
+	CHECK(s.RefreshConfiguration(ie, ieLength));
+	CHECK_EQ(ieLength, sizeof(kSbcConfig));
+	CHECK_EQ(ie[3], uint8_t{kSbcConfig[3]});
+}
+
+TEST(AvdtpSource_CachedCodecNeedsAnAdvertisedSep)
+{
+	// The discovery only saw an SBC SEP, so there is nothing to configure for AAC and the owner
+	// has to rediscover (a late encoder service, for example).
+	SourceSession s = MakeSession();
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+	uint8_t payload[64];
+
+	DriveToConfiguration(s, false, cmd, rsp, payload);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, kMaxSignalPacket);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, kMaxSignalPacket);
+	REQUIRE(s.State() == SessionState::Open);
+	REQUIRE(s.Close(cmd, sizeof(cmd)) == 3);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	REQUIRE(s.State() == SessionState::Idle);
+
+	CHECK_EQ(s.ConfigureCodec(kLocalAacSeid, cmd, sizeof(cmd)), size_t{0});
+	CHECK(s.State() == SessionState::Idle);
+}
+
+TEST(AvdtpSource_RefusedCachedCodecFailsTheSession)
+{
+	SourceSession s = MakeSession();
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+
+	ConnectToOpen(s);
+	REQUIRE(s.Close(cmd, sizeof(cmd)) == 3);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	REQUIRE(s.ConfigureCodec(kLocalSeid, cmd, sizeof(cmd)) != 0);
+
+	// No candidate list keeps the format that asked for the change, so a refusal fails the
+	// session and the owner rediscovers from the sink's own capabilities.
+	CHECK_EQ(s.OnPacket(rsp, RejectResponse(cmd, rsp), cmd, sizeof(cmd)), size_t{0});
+	CHECK(s.State() == SessionState::Failed);
+}
+
 TEST(AvdtpSource_IgnoresMismatchedLabel)
 {
 	SourceSession s = MakeSession();

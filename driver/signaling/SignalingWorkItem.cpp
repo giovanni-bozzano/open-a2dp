@@ -522,9 +522,27 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 			// cannot run is named here too; this branch runs once per close.
 			if (DesiredCodec(ctx, desired, desiredValue, true))
 			{
-				OA2DP_INFO(ctx, "Signaling", "stream closed; rediscovering to negotiate %s",
-					CodecValueName(desiredValue));
-				Transmit(ctx, ctx->Session.Connect(ctx->WriteBuffer, sizeof(ctx->WriteBuffer)));
+				// This connection's discovery already saw every sink SEP, so the new codec is
+				// configured from those capabilities. Discovering again asks the sink for a second
+				// DISCOVER it does not always answer, which would leave the session Failed with the
+				// codec the user asked for stored but not running.
+				const size_t length = ctx->Session.ConfigureCodec(LocalSeidForCodecValue(desiredValue),
+					ctx->WriteBuffer, sizeof(ctx->WriteBuffer));
+				if (length != 0)
+				{
+					OA2DP_INFO(ctx, "Signaling", "stream closed; configuring %s without rediscovering",
+						CodecValueName(desiredValue));
+					// A refusal leaves the session Failed with the switch still wanted, which is the
+					// rediscovery this branch would have sent.
+					ctx->CodecSwitchWanted = TRUE;
+					Transmit(ctx, length);
+				}
+				else
+				{
+					OA2DP_INFO(ctx, "Signaling", "stream closed; rediscovering to negotiate %s",
+						CodecValueName(desiredValue));
+					Transmit(ctx, ctx->Session.Connect(ctx->WriteBuffer, sizeof(ctx->WriteBuffer)));
+				}
 			}
 		}
 		return;
