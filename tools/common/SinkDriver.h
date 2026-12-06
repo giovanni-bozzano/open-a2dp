@@ -52,6 +52,11 @@ struct SinkNode
 	std::string reference; // 12 hex digits, the form the control device is named after
 	SinkDriver driver = SinkDriver::Unknown;
 	std::string instanceId;
+	// The sink's own Bluetooth name, as the paired device's node carries it. It names the sink
+	// whether or not this driver owns the A2DP node - that node's name describes the profile,
+	// not the sink - so the tools can label a sink on another driver too. Empty when Windows
+	// does not enumerate a device node for the address.
+	std::string name;
 };
 
 // Every A2DP source node and which driver it is bound to, sorted by address. `error` is set

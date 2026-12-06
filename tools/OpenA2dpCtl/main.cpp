@@ -905,8 +905,9 @@ int CommandDriver(const std::vector<Device>& devices, const std::string& spec, c
 						static_cast<unsigned>(nodes.size()));
 			for (const SinkNode& node : nodes)
 			{
-				std::printf("  %s  %s\n", FormatAddress(node.reference).c_str(),
-							SinkDriverName(node.driver));
+				// The paired device's own name, so a sink on another driver is still recognisable.
+				std::printf("  %s  %s  %s\n", FormatAddress(node.reference).c_str(),
+						node.name.empty() ? "(no name)" : node.name.c_str(), SinkDriverName(node.driver));
 			}
 			return 0;
 		}

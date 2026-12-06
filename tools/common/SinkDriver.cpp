@@ -15,6 +15,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OpenA2dp::Tools {
@@ -437,6 +438,12 @@ bool EnumerateSinkNodes(std::vector<SinkNode>& nodes, std::string& error)
 		error = Win32Error("SetupDiGetClassDevs", GetLastError());
 		return false;
 	}
+	// The sink's Bluetooth name lives on the paired device's own node, which Windows enumerates
+	// next to the profile nodes for the same address. The A2DP node's name cannot stand in for
+	// it: a function driver names the profile there (this driver appends " (OpenA2DP)", the
+	// inbox INF names the source), so a sink on another driver would read as the profile rather
+	// than as the headset the user paired.
+	std::vector<std::pair<std::string, std::wstring>> deviceNames;
 	for (DWORD index = 0;; ++index)
 	{
 		SP_DEVINFO_DATA dev = {};
@@ -446,7 +453,20 @@ bool EnumerateSinkNodes(std::vector<SinkNode>& nodes, std::string& error)
 			break;
 		}
 		const std::wstring instanceId = InstanceIdOf(set, dev);
-		if (instanceId.empty() || !ContainsNoCase(instanceId, kA2dpNodeMarker))
+		if (instanceId.empty())
+		{
+			continue;
+		}
+		if (ContainsNoCase(instanceId, L"\\Dev_"))
+		{
+			const std::string address = AddressInInstanceId(instanceId);
+			if (!address.empty())
+			{
+				deviceNames.emplace_back(address, StringProperty(set, dev, SPDRP_FRIENDLYNAME));
+			}
+			continue;
+		}
+		if (!ContainsNoCase(instanceId, kA2dpNodeMarker))
 		{
 			continue;
 		}
@@ -461,6 +481,17 @@ bool EnumerateSinkNodes(std::vector<SinkNode>& nodes, std::string& error)
 		nodes.push_back(node);
 	}
 	SetupDiDestroyDeviceInfoList(set);
+	for (SinkNode& node : nodes)
+	{
+		for (const auto& deviceName : deviceNames)
+		{
+			if (deviceName.first == node.reference)
+			{
+				node.name = Utf8(deviceName.second);
+				break;
+			}
+		}
+	}
 	std::sort(nodes.begin(), nodes.end(),
 			  [](const SinkNode& first, const SinkNode& second) { return first.reference < second.reference; });
 	return true;

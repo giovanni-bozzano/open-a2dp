@@ -2397,6 +2397,20 @@ SinkDriver NodeDriverOf(const std::vector<SinkNode>& nodes, const std::string& r
 	return SinkDriver::Unknown;
 }
 
+// The name of a sink that has no control device to report one, so a sink on another driver still
+// reads as the headset instead of as its address.
+const std::string* NodeNameOf(const std::vector<SinkNode>& nodes, const std::string& reference)
+{
+	for (const SinkNode& node : nodes)
+	{
+		if (node.reference == reference && !node.name.empty())
+		{
+			return &node.name;
+		}
+	}
+	return nullptr;
+}
+
 // Lists the control devices the driver currently has, keeping the selection when that sink
 // is still there.
 void ReloadDevices(HWND hwnd)
@@ -2465,6 +2479,10 @@ void ReloadDevices(HWND hwnd)
 			deviceState = NodeDriverOf(nodes, devices[i].reference) == SinkDriver::OpenA2dp
 									? DeviceState::OpenA2dpDriver
 									: DeviceState::WindowsDriver;
+			if (const std::string* const name = NodeNameOf(nodes, devices[i].reference))
+			{
+				names[i] = Tools::Widen(*name);
+			}
 		}
 		if (!devices[i].path.empty())
 		{
