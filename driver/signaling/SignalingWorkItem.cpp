@@ -335,7 +335,17 @@ static void BeginReconfigure(DEVICE_CONTEXT* ctx)
 								 : ctx->Session.RefreshConfiguration(ie, ieLength);
 	if (!built)
 	{
-		OA2DP_WARN(ctx, "Signaling", "no configuration can be built from the new parameters; closing to renegotiate");
+		// The selector answers 0 for two different reasons: it cannot carry the endpoint format
+		// with this codec, or it has no capabilities to select from. Neither is visible from the
+		// rest of the log - the close that follows looks the same - so the facts that decided it
+		// are named here. This path costs the connection when the sink does not answer the
+		// discovery that follows, which is why it is worth being able to read back.
+		OA2DP_WARN(ctx, "Signaling",
+			"no configuration can be built from the new parameters (state %s, selected %s, endpoint %u Hz "
+			"%u ch); closing to renegotiate",
+			AvdtpStateName(ctx->Session.State()),
+			CodecLabel(ctx->Session.SelectedCodec(), ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength()),
+			ctx->PinSampleRate, static_cast<unsigned>(ctx->PinChannels));
 		BeginCodecSwitchClose(ctx);
 		return;
 	}
