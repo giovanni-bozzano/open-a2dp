@@ -190,6 +190,9 @@ attaches, and a mismatch is refused instead of adapted.
 - **MSBuild or the WDK is missing.** Use a Developer PowerShell from the matching
   Visual Studio install and restore the pinned packages; a user-mode-only build
   cannot produce the driver.
+- **`Unable to load DLL 'x86\InfVerif.dll'` or `Failed to locate: stampinf.exe`.**
+  The 32-bit MSBuild cannot load the WDK package's 64-bit driver tools; build with
+  `MSBuild\Current\Bin\amd64\MSBuild.exe`.
 - **The package installs but the sink does not move.** Check the node's bound
   service and problem code with `OpenA2dpCtl driver`; the switch verifies both and
   puts the sink back on the driver it came from when it fails.
