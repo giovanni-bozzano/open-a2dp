@@ -226,6 +226,13 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 		if (!AacConfig::Select(remoteIe, remoteIeLength, ctx->PinSampleRate, preference.aacBitrate,
 							  configIe, static_cast<uint8_t>(ctx->PinChannels), payload))
 		{
+			// The sink offers AAC, so the reason this SEP is passed over is the format or the
+			// bitrate, and the stream then runs SBC with nothing in the log to say why.
+			OA2DP_WARN(ctx, "AVDTP",
+				"the sink's AAC offer has no configuration for the endpoint's %u Hz %u ch within %u bytes "
+				"per packet, so AAC is skipped",
+				ctx->PinSampleRate, static_cast<unsigned>(ctx->PinChannels),
+				static_cast<unsigned>(payload));
 			return 0;
 		}
 		configIeLength = AacConfig::kIeLength;

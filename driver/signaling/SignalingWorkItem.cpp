@@ -551,7 +551,18 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	}
 	if (state == Avdtp::SessionState::Idle || state == Avdtp::SessionState::Failed)
 	{
-		return; // the next discovery already sees the current preference
+		// The next discovery already sees the current preference, so nothing is renegotiated
+		// here. A codec the user just forced that cannot run is still worth naming - otherwise
+		// a choice made while nothing streams looks stored and ignored - but only once the
+		// sink's advertisement is known: before a discovery every codec reads as unadvertised
+		// and the reason would be a guess.
+		if (retry && InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0) != 0)
+		{
+			Avdtp::CodecType unusedCodec;
+			uint32_t unusedValue = 0;
+			(void)DesiredCodec(ctx, unusedCodec, unusedValue, true);
+		}
+		return;
 	}
 	Avdtp::CodecType desired;
 	uint32_t desiredValue = 0;
