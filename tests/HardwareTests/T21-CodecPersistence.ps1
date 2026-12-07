@@ -10,14 +10,13 @@ Start-HwTest -Id 'T21' -Title 'Stored preference survives a device restart' -Lev
 
         Write-Step 'store SBC and restart the device'
         Assert-CtlOk (Invoke-Ctl 'codec' 'sbc') 'storing the SBC preference' | Out-Null
-        $values = Get-DeviceRegistryValues
-        if ($values) {
-            Assert-True ($values.CodecPreferenceFlags -ne 0) 'the forced-codec flag was not stored in the registry'
-        }
+        $file = Join-Path $env:ProgramData ('OpenA2dp\devices\' + ((Get-DeviceAddress) -replace '[:.-]', '') + '.ini')
+        Assert-True (Test-Path -LiteralPath $file) "the sink's settings file $file was not written"
+        Assert-True ((Get-Content -LiteralPath $file -Raw) -match '(?m)^codec = sbc\s*$') "$file does not store codec = sbc"
 
         Set-NodeState -InstanceId $node.PNPDeviceID -Action disable -Expect 'Disabled' -TimeoutSec 60
         Set-NodeState -InstanceId $node.PNPDeviceID -Action enable -Expect 'Started' -TimeoutSec 90
-        Assert-LogMatch -Pattern 'codec preference SBC restored from the registry' -Describe 'the stored SBC preference was restored' -Kernel -TimeoutSec 30
+        Assert-LogMatch -Pattern 'settings restored from .*\.ini: codec preference SBC ' -Describe 'the stored SBC preference was restored' -Kernel -TimeoutSec 30
 
         Start-Audio
         Assert-Streaming -Codec 'SBC' -TimeoutSec 45 | Out-Null
@@ -27,7 +26,7 @@ Start-HwTest -Id 'T21' -Title 'Stored preference survives a device restart' -Lev
         Assert-CtlOk (Invoke-Ctl 'codec' 'auto') 'restoring the automatic preference' | Out-Null
         Set-NodeState -InstanceId $node.PNPDeviceID -Action disable -Expect 'Disabled' -TimeoutSec 60
         Set-NodeState -InstanceId $node.PNPDeviceID -Action enable -Expect 'Started' -TimeoutSec 90
-        Assert-LogMatch -Pattern 'codec preference auto restored from the registry' `
+        Assert-LogMatch -Pattern 'settings restored from .*\.ini: codec preference auto ' `
             -Describe 'the stored auto preference was restored' -Kernel -TimeoutSec 30
 
         Stop-Audio

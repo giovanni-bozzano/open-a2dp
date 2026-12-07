@@ -691,36 +691,6 @@ function Get-DeviceAddress {
     return $addresses[0]
 }
 
-function Get-DeviceRegistryKey {
-    <#
-        The driver names the subkey after the sink address as a 64-bit value, so the digits can
-        be in either order. Match both, and accept a lone subkey; anything else is unknown
-        rather than guessed.
-    #>
-    $parent = 'HKLM:\SYSTEM\CurrentControlSet\Services\OpenA2dp\Parameters\Devices'
-    if (-not (Test-Path -LiteralPath $parent)) { return $null }
-    $keys = @(Get-ChildItem -LiteralPath $parent | Select-Object -ExpandProperty PSChildName)
-    if ($keys.Count -eq 0) { return $null }
-    $address = (Get-DeviceAddress) -replace '[:.-]', ''
-    $pairs = @([regex]::Matches($address, '..') | ForEach-Object { $_.Value })
-    [array]::Reverse($pairs)
-    $reversed = -join $pairs
-    foreach ($key in $keys) {
-        if ($key -like "*$address*" -or $key -like "*$reversed*") { return (Join-Path $parent $key) }
-    }
-    if ($keys.Count -eq 1) { return (Join-Path $parent $keys[0]) }
-    return $null
-}
-
-function Get-DeviceRegistryValues {
-    $key = Get-DeviceRegistryKey
-    if (-not $key) {
-        Write-Note "no per-sink configuration key found; the registry values were not read"
-        return $null
-    }
-    return (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue)
-}
-
 function Assert-Teardown {
     # The shared expectation of T6-T8 and T10: the channel closes, the driver still answers and
     # the sink can come back.

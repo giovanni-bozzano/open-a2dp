@@ -12,9 +12,10 @@ Start-HwTest -Id 'T26' -Title 'Pinned format restored on reconnect' -Level 'assi
         Wait-Status -TimeoutSec 20 -Describe 'the endpoint to offer the pinned format' -Where { param($s) $s.PinnedRate -eq $rate } | Out-Null
 
         Prompt-Operator 'Power the sink off and on so it reconnects.'
-        Assert-LogMatch -Pattern "Config: endpoint format $rate Hz 2 ch restored from the registry" `
-            -Describe 'the pinned format was restored before Windows opened anything' -Kernel -TimeoutSec 60
-        Assert-LogMatch -Pattern 'endpoint formats' -Describe 'the endpoint listed its formats at start' -Kernel
+        Assert-LogMatch -Pattern 'Config: settings restored from .*\.ini: ' `
+            -Describe 'the sink''s settings were restored before Windows opened anything' -Kernel -TimeoutSec 60
+        Assert-LogMatch -Pattern "endpoint formats $rate Hz 2 ch \d+-bit \(" `
+            -Describe 'the endpoint listed only the pinned format at start' -Kernel
 
         Start-Audio
         $status = Assert-Streaming -TimeoutSec 60

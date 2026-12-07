@@ -24,8 +24,10 @@ Start-HwTest -Id 'T23' -Title 'Endpoint format: automatic, pinned, restored and 
 
             Write-Step 'the pin comes back before Windows opens anything'
             Prompt-Operator 'Power the sink off and on so it reconnects.'
-            Assert-LogMatch -Pattern 'endpoint format 48000 Hz 2 ch restored from the registry' `
-                -Describe 'the pinned format was restored at start' -Kernel -TimeoutSec 60
+            Assert-LogMatch -Pattern 'settings restored from .*\.ini: ' `
+                -Describe 'the sink''s settings were restored at start' -Kernel -TimeoutSec 60
+            Assert-LogMatch -Pattern 'endpoint formats 48000 Hz 2 ch \d+-bit \(' `
+                -Describe 'the pinned format was the only one listed at start' -Kernel -TimeoutSec 30
             Assert-Status -Describe 'the endpoint still offers the pinned format' -Where { param($s) $s.PinnedRate -eq 48000 } | Out-Null
 
             Write-Step 'mono pin'
