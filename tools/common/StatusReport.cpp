@@ -174,6 +174,12 @@ void AppendPreference(std::string& text, const Ioctl::Preference& preference)
 		AppendLine(text, "LDAC quality",
 			preference.ldacQuality == 1 ? "standard" : "mobile");
 	}
+	if (preference.aptxHdBitDepth != 0)
+	{
+		AppendLine(text, "aptX HD depth",
+			preference.aptxHdBitDepth == Ioctl::kHdBitDepth24 ? "24-bit (24-in-32 endpoint)"
+																 : "16-bit (expanded to 24-bit)");
+	}
 	if (preference.sbcBitpool != 0)
 	{
 		AppendLine(text, "SBC bitpool", Format("%u", preference.sbcBitpool));
@@ -305,6 +311,8 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 					preference.pauseGraceMs[codec]);
 	}
 	AppendField(text, "preference.sbcFramesPerPacket", preference.sbcFramesPerPacket);
+	AppendField(text, "preference.ldacQuality", preference.ldacQuality);
+	AppendField(text, "preference.aptxHdBitDepth", preference.aptxHdBitDepth);
 	AppendField(text, "preference.sbcBlocks", preference.sbcBlocks);
 	AppendField(text, "preference.sbcSubbands", preference.sbcSubbands);
 	AppendField(text, "preference.sbcAllocation", preference.sbcAllocation);

@@ -235,12 +235,14 @@ void LogSettings(_In_ DEVICE_CONTEXT* ctx, const char* action, const wchar_t* pa
 {
 	OA2DP_INFO(ctx, "Config",
 			   "settings %s %ws: codec preference %s (SBC bitpool %u, blocks %u, subbands %u, "
-			   "allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u)",
+			   "allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u, "
+			   "aptX HD depth %u)",
 			   action, path,
 			   (preference.flags & Ioctl::kPreferenceForceCodec) != 0 ? CodecValueName(preference.codec) : "auto",
 			   preference.sbcBitpool,
 			   preference.sbcBlocks, preference.sbcSubbands, preference.sbcAllocation,
-			   preference.aacBitrate, preference.sbcFramesPerPacket, preference.ldacQuality);
+			   preference.aacBitrate, preference.sbcFramesPerPacket, preference.ldacQuality,
+			   Ioctl::EffectiveHdBitDepth(preference.aptxHdBitDepth));
 	// The lead and the grace belong to a codec, so they are logged per codec and only where the
 	// user set one; the line above describes what the sink runs with regardless of codec.
 	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)

@@ -3,8 +3,9 @@
 namespace OpenA2dpDriver::Media
 {
 // Validates the configured aptX HD IE and hands the stream to the encoder service. The
-// service reads the endpoint's 24-in-32 PCM from the ring and writes records whose payload
-// is the concatenated 6-byte frames; the driver only adds the RTP header.
+// service reads the endpoint's PCM from the ring - 24-in-32, or 16-bit which it expands
+// exactly - and writes records whose payload is the concatenated 6-byte frames; the driver
+// only adds the RTP header.
 void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 {
 	uint8_t capabilities = 0;
@@ -15,14 +16,14 @@ void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 		return;
 	}
 	const uint32_t sampleRate = (capabilities & AptxHd::kSampleRate44100) != 0 ? 44100u : 48000u;
-	// The encoder is 24-in-32 stereo by definition; a different endpoint format cannot be
-	// fed to it without a conversion this path deliberately does not do.
+	// The encoder takes stereo 24-bit input; a 16-bit pin is expanded by the service, and a
+	// narrower or wider one is not a format this path can feed.
 	const PinFormat pin = SnapshotPinFormat(ctx);
 	if (sampleRate != pin.sampleRate || pin.channels != 2 ||
-		pin.validBits != AptxHd::kBitsPerSample)
+		(pin.validBits != 16 && pin.validBits != AptxHd::kBitsPerSample))
 	{
 		OA2DP_WARN(ctx, "Media",
-			"aptX HD %u Hz stereo 24-bit does not match the endpoint format %u Hz %u ch %u-bit",
+			"aptX HD %u Hz stereo 16- or 24-bit does not match the endpoint format %u Hz %u ch %u-bit",
 			sampleRate, pin.sampleRate, static_cast<unsigned>(pin.channels),
 			static_cast<unsigned>(pin.validBits));
 		AbandonStream(ctx);
@@ -61,8 +62,8 @@ void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	SetMediaActive(ctx, true);
 	WdfWaitLockRelease(ctx->MediaLock);
 
-	OA2DP_INFO(ctx, "Media", "aptX HD %u Hz stereo 24-bit, %u bps, frames from service", sampleRate,
-		ctx->ActiveBitrate);
+	OA2DP_INFO(ctx, "Media", "aptX HD %u Hz stereo, %u-bit input, %u bps, frames from service",
+		sampleRate, static_cast<unsigned>(pin.validBits), ctx->ActiveBitrate);
 	WdfTimerStart(ctx->MediaTimer, 0);
 }
 } // namespace OpenA2dpDriver::Media

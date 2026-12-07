@@ -400,10 +400,12 @@ void DeviceLoop(const std::wstring& linkName)
 			if (ev.codec == Ioctl::kCodecAptxHd) {
 				Log("[svc] aptX HD stream start: %u Hz, %u ch, %u-bit", ev.sampleRate, ev.channels,
 					ev.pcmValidBits);
-				// The HD encoder reads 24-in-32 words; a narrower pin would hand it pairs of
-				// samples as one word. Refuse instead of encoding noise.
-				if (ev.channels != 2 || ev.pcmValidBits != AptxHd::kBitsPerSample) {
-					Log("[svc] aptX HD needs 24-bit stereo, got %u ch %u-bit", ev.channels,
+				// The HD encoder reads 24-bit words. A 16-bit pin is expanded exactly by the
+				// stream encoder, so both depths are playable; a narrower pin would hand it
+				// pairs of samples as one word, so refuse that instead of encoding noise.
+				if (ev.channels != 2 ||
+					(ev.pcmValidBits != 16 && ev.pcmValidBits != AptxHd::kBitsPerSample)) {
+					Log("[svc] aptX HD needs 16- or 24-bit stereo, got %u ch %u-bit", ev.channels,
 						ev.pcmValidBits);
 					continue;
 				}
@@ -430,6 +432,7 @@ void DeviceLoop(const std::wstring& linkName)
 				AptxHdStreamParams params;
 				params.sampleRate = ev.sampleRate;
 				params.channels = static_cast<uint16_t>(ev.channels);
+				params.bitsPerSample = static_cast<uint16_t>(ev.pcmValidBits);
 				params.prerollMs = ev.prerollMs;
 				if (!hdStreamEncoder.Start(std::move(encoder), params, nowUs)) {
 					Log("[svc] AptxHdStreamEncoder::Start failed");

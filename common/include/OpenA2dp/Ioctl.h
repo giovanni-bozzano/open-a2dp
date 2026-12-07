@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 19;
+constexpr uint32_t kAbiVersion = 20;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -414,6 +414,17 @@ struct Status {
 	wchar_t sinkName[kSinkNameChars];
 };
 
+// aptX HD takes 24-bit input. A 16-bit endpoint is what Windows creates reliably, and the
+// encoder expands it exactly to the 24-bit words (one left shift of the same sample), so
+// 16-bit is the default; 24 makes the endpoint list 24-in-32 instead and is an opt-in because
+// some systems fail to create that stream.
+constexpr uint32_t kHdBitDepth16 = 16;
+constexpr uint32_t kHdBitDepth24 = 24;
+constexpr uint32_t EffectiveHdBitDepth(uint32_t stored) noexcept
+{
+	return stored == 0 ? kHdBitDepth16 : stored;
+}
+
 struct Preference {
 	uint32_t abiVersion;
 	uint32_t flags;            // kPreference*
@@ -435,6 +446,10 @@ struct Preference {
 	// LDAC encode quality: 0 = high (990 kbps), 1 = standard, 2 = mobile. The mode is not in
 	// the A2DP IE, so both ends stay in step without negotiating it.
 	uint32_t ldacQuality;
+	// aptX HD's input depth: 0 = kHdBitDepth16, otherwise kHdBitDepth16 or kHdBitDepth24. At 16
+	// the endpoint stays 16-bit and the encoder expands each sample; at 24 the endpoint lists
+	// 24-in-32 and the encoder takes the words unchanged.
+	uint32_t aptxHdBitDepth;
 	// How long a paused endpoint keeps each codec's stream before it is suspended, in
 	// milliseconds, indexed by kCodec*: 0 is kPauseGraceMs, otherwise
 	// kMinPauseGraceMs..kMaxPauseGraceMs. A longer grace turns a short break into a resume of
@@ -563,6 +578,11 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 	{
 		return false;
 	}
+	if (preference.aptxHdBitDepth != 0 && preference.aptxHdBitDepth != kHdBitDepth16 &&
+		preference.aptxHdBitDepth != kHdBitDepth24)
+	{
+		return false;
+	}
 	for (const uint32_t grace : preference.pauseGraceMs)
 	{
 		if (grace != 0 && (grace < kMinPauseGraceMs || grace > kMaxPauseGraceMs))
@@ -579,7 +599,7 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 		   preference.codec == kCodecLdac || preference.codec == kCodecAptxLl;
 }
 
-static_assert(sizeof(Preference) == 88, "Preference layout is part of the driver/CLI ABI");
+static_assert(sizeof(Preference) == 92, "Preference layout is part of the driver/CLI ABI");
 
 static_assert(sizeof(RegisterEncoderOut) == 32, "RegisterEncoderOut layout is part of the ABI");
 static_assert(sizeof(WaitEventOut) == 44, "WaitEventOut layout is part of the ABI");

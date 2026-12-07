@@ -72,7 +72,7 @@ The render circuit is a single stereo endpoint:
 | Property | Value |
 |---|---|
 | Rates | 16, 32, 44.1, 48, 88.2 and 96 kHz |
-| Depths | 16-bit, and 24-in-32 while aptX HD or LDAC can run |
+| Depths | 16-bit, and 24-in-32 while aptX HD runs at depth 24 |
 | Channels | 1 or 2 |
 | Buffer shape | One or two RT packets, accepted as the engine offers them |
 

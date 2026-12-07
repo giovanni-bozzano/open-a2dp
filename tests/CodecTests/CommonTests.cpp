@@ -230,6 +230,18 @@ TEST(Ioctl_PreferenceValidation)
 	preference.sbcFramesPerPacket = 0;
 	CHECK(Ioctl::ValidPreference(preference));
 
+	// aptX HD's input depth: 0 is the 16-bit default, and only the two depths the encoder
+	// accepts are storable.
+	preference.aptxHdBitDepth = Ioctl::kHdBitDepth16;
+	CHECK(Ioctl::ValidPreference(preference));
+	preference.aptxHdBitDepth = Ioctl::kHdBitDepth24;
+	CHECK(Ioctl::ValidPreference(preference));
+	preference.aptxHdBitDepth = 17;
+	CHECK(!Ioctl::ValidPreference(preference));
+	preference.aptxHdBitDepth = 0;
+	CHECK(Ioctl::ValidPreference(preference));
+	CHECK_EQ(Ioctl::EffectiveHdBitDepth(0), Ioctl::kHdBitDepth16);
+	CHECK_EQ(Ioctl::EffectiveHdBitDepth(Ioctl::kHdBitDepth24), Ioctl::kHdBitDepth24);
 }
 
 // The ring limits are the pacing lead plus a slack, so they can never trim the audio the pacer

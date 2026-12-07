@@ -147,10 +147,11 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 	}
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
 	const auto offers = [sinkCodecs](uint32_t bit) { return sinkCodecs != 0 && (sinkCodecs & static_cast<LONG>(bit)) != 0; };
-	// aptX HD runs only on the 24-bit endpoint format and in stereo; anything else has to use
-	// a codec that consumes 16-bit PCM.
+	// aptX HD runs on a stereo pin of either depth: 16-bit is expanded exactly to the 24-bit
+	// words by the encoder, and 24-in-32 is handed over unchanged.
 	const bool hdUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd) && offers(Ioctl::kSinkCodecAptxHd) &&
-		ctx->PinValidBits == AptxHd::kBitsPerSample && ctx->PinChannels == 2;
+		(ctx->PinValidBits == 16 || ctx->PinValidBits == AptxHd::kBitsPerSample) &&
+		ctx->PinChannels == 2;
 	// Classic aptX takes 16-bit PCM and narrows a 24-in-32 pin in the service, in stereo.
 	const bool aptxUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptx) && offers(Ioctl::kSinkCodecAptx) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Aptx::kBitsPerSample) && ctx->PinChannels == 2;
@@ -200,7 +201,7 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				return true;
 			}
 			refusal = RefusedReason(ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd),
-				offers(Ioctl::kSinkCodecAptxHd), "the endpoint is not 24-bit stereo");
+				offers(Ioctl::kSinkCodecAptxHd), "the endpoint is not 16- or 24-bit stereo");
 			break;
 		case Ioctl::kCodecAptx:
 			if (aptxUsable)

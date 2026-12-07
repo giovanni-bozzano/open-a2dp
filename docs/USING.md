@@ -114,6 +114,7 @@ These apply to `codec`:
 | `--preroll <ms>` | 0, or 20..200 | Pacing lead for the codec the command names (the codec in use when it names none), except aptX LL, which has a fixed one; 0 is the 60 ms default |
 | `--pause-grace <ms>` | 0, or 1000..60000 | How long a paused stream of that codec is kept before it suspends; 0 is the 3 s default |
 | `--ldac-quality <q>` | `high`, `standard`, `mobile` | 990, 660 or 330 kbps; local to the encoder |
+| `--hd-depth <d>` | 16, 24 | aptX HD's input depth: 16 uses the 16-bit endpoint and expands each sample exactly; 24 lists 24-in-32 |
 
 A value of 0, or `default`, restores the driver default. The sink's advertised
 limits still win; a stored value outside them is clamped.
@@ -153,6 +154,7 @@ by hand and shares the same layout.
 | SBC frames per packet | `[sbc] framesPerPacket` | `--frames` | 0, or 1..15 | 0 (fill the packet) |
 | AAC bitrate | `[aac] bitrate` | `--bitrate` | 96000 to 320000, in the encoder's steps | highest the sink and packet accept |
 | LDAC quality | `[ldac] quality` | `--ldac-quality` | `high`, `standard`, `mobile` | `high` |
+| aptX HD depth | `[aptxhd] bitDepth` | `--hd-depth` | 16, 24 | 16-bit, expanded exactly to 24-bit |
 | Rate and channels | `[<codec>] rate`, `[<codec>] channels` | `format` | `auto`, or an offered rate with 1 or 2 channels | auto |
 
 Automatic codec order is LDAC, aptX HD, aptX, AAC, SBC, skipping any codec the
@@ -186,7 +188,7 @@ carries.
 
 | Change | What happens |
 |---|---|
-| Codec | The stream closes and configures the new codec on the same connection; the sink stays connected. A codec that lists other PCM formats (aptX HD lists only 24-bit) also reports the jack unplugged briefly, so Windows reopens the endpoint at them |
+| Codec | The stream closes and configures the new codec on the same connection; the sink stays connected. A codec that lists other PCM formats (aptX HD lists 24-in-32 at depth 24) also reports the jack unplugged briefly, so Windows reopens the endpoint at them |
 | A parameter that keeps the codec | Suspend, reconfigure, start; a refused reconfigure falls back to close and rediscover |
 | A parameter of a codec not playing | Stored only; the running stream is untouched |
 | PCM format | The listed formats are rebuilt and the jack is reported unplugged briefly; Windows rebuilds the endpoint and the stream renegotiates |

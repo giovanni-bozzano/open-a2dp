@@ -28,10 +28,12 @@ The list is built from what the codecs and the sink can actually run:
   encoder being registered and the sink advertising the rate.
 - The endpoint lists one depth at a time, because Windows picks any listed format
   it likes and ignores their order. It lists 24-in-32 only while the stream will
-  run aptX HD: HD forced, or the automatic choice with an aptX HD provider
-  registered, the sink advertising HD and no LDAC that can run. Then only HD's own
-  rates are listed. Otherwise the list is 16-bit and follows the sink's SBC
-  capabilities, or its aptX or LDAC capabilities where SBC cannot play the format.
+  run aptX HD and the stored HD depth is 24: HD forced, or the automatic choice
+  with an aptX HD provider registered, the sink advertising HD and no LDAC that
+  can run. Then only HD's own rates are listed. Otherwise the list is 16-bit and
+  follows the sink's SBC capabilities, or its aptX or LDAC capabilities where SBC
+  cannot play the format; aptX HD runs from that 16-bit stream by expanding each
+  sample in the service.
 - A forced codec narrows the list to formats that codec can carry. Codec
   parameters never narrow it; only the endpoint format setting pins one.
 
@@ -182,8 +184,11 @@ driver reconfigures once per connection at the highest bitrate the reported MTU
 carries. The accepted MTU is kept for the rest of the connection, so a codec switch
 is already capped by it.
 
-PCM depth is not a setting: it follows the codec. [Protocol and
-codecs](Protocol-and-Codecs.md#pcm-depth) covers the 24-in-32 contract.
+PCM depth follows the codec, with one exception: aptX HD's `bitDepth` under
+`[aptxhd]` chooses 16 (the default) or 24. 16 keeps the endpoint at 16-bit and
+expands each sample exactly to the 24-bit word the encoder takes; 24 lists
+24-in-32 instead. [Protocol and codecs](Protocol-and-Codecs.md#pcm-depth) covers
+the contract.
 
 SBC frames per packet is the packetization knob. The MTU normally decides how many
 frames a packet carries; a stored cap shortens the packet and therefore the audio

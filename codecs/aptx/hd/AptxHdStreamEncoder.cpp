@@ -37,6 +37,7 @@ bool AptxHdStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const Apt
 	// another shape would read past the record or write past the frame stride.
 	if (format.sampleRate != params.sampleRate || format.channels != params.channels ||
 		format.bitsPerSample != AptxHd::kBitsPerSample || params.channels != 2 ||
+		(params.bitsPerSample != 16 && params.bitsPerSample != AptxHd::kBitsPerSample) ||
 		samplesPerFrame != AptxHd::kSamplesPerFrame || maxFrameBytes != AptxHd::kFrameBytes ||
 		params.sampleRate % 100 != 0 || encoder->FramesPerPacket(Ioctl::kMaxFramePayload) == 0)
 	{
@@ -55,13 +56,17 @@ bool AptxHdStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const Apt
 		return false;
 	}
 	const uint32_t sampleBytes = static_cast<uint32_t>(params.channels) * 4u;
+	const bool convert16 = params.bitsPerSample == 16;
+	const uint32_t ringSampleBytes =
+		static_cast<uint32_t>(params.channels) * (convert16 ? 2u : 4u);
 
 	try {
-		pcmRecord_.assign(static_cast<size_t>(recordSamples) * sampleBytes, 0);
+		pcmRecord_.assign(static_cast<size_t>(recordSamples) * ringSampleBytes, 0);
+		wideRecord_.assign(convert16 ? static_cast<size_t>(recordSamples) * sampleBytes : 0, 0);
 		frameData_.assign(maxFrames * maxFrameBytes, 0);
 		frameSizes_.assign(maxFrames, 0);
 		payload_.assign(Ioctl::kMaxFramePayload, 0);
-		carryPcm_.assign(static_cast<size_t>(samplesPerFrame - 1) * sampleBytes, 0);
+		carryPcm_.assign(static_cast<size_t>(samplesPerFrame - 1) * ringSampleBytes, 0);
 	} catch (const std::bad_alloc&) {
 		return false;
 	}
@@ -72,6 +77,7 @@ bool AptxHdStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const Apt
 	startTimeUs_ = startTimeUs;
 	producedSamples_ = 0;
 	sampleBytes_ = sampleBytes;
+	ringSampleBytes_ = ringSampleBytes;
 	samplesPerFrame_ = samplesPerFrame;
 	spanSamples_ = spanSamples;
 	maxFrames_ = maxFrames;
@@ -118,17 +124,17 @@ bool AptxHdStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferVi
 	// exactly like a stall's skip: the next record carries it.
 	const uint64_t target = TargetSamples(nowUs);
 	if (leadKnown_) {
-		const uint32_t trimmed = pcmTrim_.TakeTrimmedFrames(pcm, sampleBytes_);
+		const uint32_t trimmed = pcmTrim_.TakeTrimmedFrames(pcm, ringSampleBytes_);
 		const uint64_t owed = target > producedSamples_ ? target - producedSamples_ : 0;
 		const uint64_t skip =
-			PcmBacklog::TrimSkip(trimmed, owed, pcm.ReadableBytes() / sampleBytes_ + leadSilence_);
+			PcmBacklog::TrimSkip(trimmed, owed, pcm.ReadableBytes() / ringSampleBytes_ + leadSilence_);
 		producedSamples_ += skip;
 		pendingSkip_ += static_cast<uint32_t>(skip);
 	} else {
 		pcmTrim_.Sync(pcm);
 	}
 	const uint64_t due = target > producedSamples_ ? target - producedSamples_ : 0;
-	const uint64_t buffered = pcm.ReadableBytes() / sampleBytes_;
+	const uint64_t buffered = pcm.ReadableBytes() / ringSampleBytes_;
 	const uint64_t lead = PrerollSamples(params_);
 	if (!leadKnown_ || LatencyBudget::Stalled(due, buffered + leadSilence_, lead, spanSamples_, params_.sampleRate)) {
 		// The stream picks up at the lead - at its start, when the endpoint runs again after a pause,
@@ -141,7 +147,7 @@ bool AptxHdStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferVi
 		leadKnown_ = true;
 	}
 	for (size_t i = 0; i < maxRecords && producedSamples_ < target; ++i) {
-		const uint64_t available = pcm.ReadableBytes() / sampleBytes_ + leadSilence_;
+		const uint64_t available = pcm.ReadableBytes() / ringSampleBytes_ + leadSilence_;
 		if (!LatencyBudget::UnitReady(available, spanSamples_, target - producedSamples_, params_.sampleRate)) {
 			break;
 		}
@@ -157,17 +163,19 @@ bool AptxHdStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& fram
 	// Samples the previous record could not fit go first, then the lead silence still owed, then
 	// the ring; only a ring still short once the record is overdue (Pump) leaves a zero-filled
 	// tail, which is an underrun.
-	const uint32_t recordBytes = spanSamples_ * sampleBytes_;
-	std::memcpy(pcmRecord_.data(), carryPcm_.data(), static_cast<size_t>(carrySamples_) * sampleBytes_);
-	uint8_t* const spanStart = pcmRecord_.data() + static_cast<size_t>(carrySamples_) * sampleBytes_;
+	const uint32_t recordBytes = spanSamples_ * ringSampleBytes_;
+	std::memcpy(pcmRecord_.data(), carryPcm_.data(),
+				static_cast<size_t>(carrySamples_) * ringSampleBytes_);
+	uint8_t* const spanStart =
+		pcmRecord_.data() + static_cast<size_t>(carrySamples_) * ringSampleBytes_;
 	std::memset(spanStart, 0, recordBytes);
 	const uint32_t lead = static_cast<uint32_t>(std::min<uint64_t>(leadSilence_, spanSamples_));
 	leadSilence_ -= lead;
-	const uint32_t available = pcm.ReadUpTo(spanStart + static_cast<size_t>(lead) * sampleBytes_,
-											 (spanSamples_ - lead) * sampleBytes_, sampleBytes_);
+	const uint32_t available = pcm.ReadUpTo(spanStart + static_cast<size_t>(lead) * ringSampleBytes_,
+											 (spanSamples_ - lead) * ringSampleBytes_, ringSampleBytes_);
 	pcmTrim_.NoteRead(available);
 
-	const uint32_t readSamples = available / sampleBytes_;
+	const uint32_t readSamples = available / ringSampleBytes_;
 	stats_.pcmBytes += available;
 	// Saved for the record these samples end up in, which may be the next call's. The lead is
 	// silence on purpose, not a gap, and so is the padding of a paused endpoint.
@@ -185,10 +193,23 @@ bool AptxHdStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& fram
 	}
 
 	const size_t pcmFrameBytes = static_cast<size_t>(samplesPerFrame_) * sampleBytes_;
+	const uint8_t* encodePcm = pcmRecord_.data();
+	if (ringSampleBytes_ != sampleBytes_) {
+		// A 16-bit stream is the same audio at half the width: each sample takes the high word
+		// of the 24-in-32 sample the encoder reads, so the expansion adds no resolution but
+		// loses none either.
+		auto* const wide = reinterpret_cast<int32_t*>(wideRecord_.data());
+		const auto* const narrow = reinterpret_cast<const int16_t*>(pcmRecord_.data());
+		const size_t count = static_cast<size_t>(totalSamples) * params_.channels;
+		for (size_t sample = 0; sample < count; ++sample) {
+			wide[sample] = static_cast<int32_t>(narrow[sample]) << 16;
+		}
+		encodePcm = wideRecord_.data();
+	}
 	size_t total = 0;
 	for (size_t frame = 0; frame < framesInRecord; ++frame) {
 		size_t written = 0;
-		const HRESULT hr = encoder_->Encode(pcmRecord_.data() + frame * pcmFrameBytes,
+		const HRESULT hr = encoder_->Encode(encodePcm + frame * pcmFrameBytes,
 										   frameData_.data() + frame * AptxHd::kFrameBytes,
 										   AptxHd::kFrameBytes, written);
 		if (FAILED(hr) || written != AptxHd::kFrameBytes) {
@@ -224,8 +245,9 @@ bool AptxHdStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& fram
 		discontinuity_ = true;
 	}
 
-	std::memcpy(carryPcm_.data(), pcmRecord_.data() + static_cast<size_t>(encodedSamples) * sampleBytes_,
-				static_cast<size_t>(carried) * sampleBytes_);
+	std::memcpy(carryPcm_.data(),
+				pcmRecord_.data() + static_cast<size_t>(encodedSamples) * ringSampleBytes_,
+				static_cast<size_t>(carried) * ringSampleBytes_);
 	carrySamples_ = carried;
 	// The clock advanced by the full span, whether or not a frame could hold all of it.
 	producedSamples_ += spanSamples_;

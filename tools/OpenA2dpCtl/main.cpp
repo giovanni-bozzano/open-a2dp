@@ -39,6 +39,7 @@ Usage:
                      [--bitpool <n>] [--blocks <4|8|12|16>] [--subbands <4|8>]
                      [--allocation <loudness|snr>] [--preroll <ms>] [--pause-grace <ms>]
                      [--frames <n>] [--ldac-quality <high|standard|mobile>]
+                     [--hd-depth <16|24>]
                      [--device <mac|index>]
   OpenA2dpCtl format [<codec> [<auto|16000|32000|44100|48000|88200|96000> [<1|2>]]] [--device <mac|index>]
   OpenA2dpCtl driver [<opena2dp|windows>] [--device <mac|index>]
@@ -62,7 +63,9 @@ Commands:
             the sink still buffers reliably; --pause-grace sets how long a paused
             stream of that codec is kept before it is suspended, so a short break
             resumes without a START; --ldac-quality picks LDAC's 990, 660 or
-            330 kbps mode. 0 restores the driver default
+            330 kbps mode; --hd-depth feeds aptX HD from 16-bit (the default,
+            expanded exactly in the encoder) or from a 24-in-32 endpoint
+            stream. 0 restores the driver default
             (--allocation default), and the sink's advertised limits still apply.
             Without a codec name the stored selection is kept and only the
             flags given are applied.
@@ -119,6 +122,10 @@ Options:
                     suspended, 0 (default, 3000 ms) or 1000..60000. A pause
                     shorter than this resumes at once; a longer one pays for a
                     START.
+  --hd-depth <d>    aptX HD's input depth: 16 (default) keeps the 16-bit
+                    endpoint Windows creates reliably and expands each sample
+                    exactly to the 24-bit word the encoder takes; 24 makes the
+                    endpoint list 24-in-32 instead. 0 restores the default.
   --frames <n>      SBC frames per media packet for `codec`, 0 (fill the
                     packet) or 1..15. Fewer frames is a shorter packet, less
                     audio buffered per packet and more packets per second.
@@ -462,11 +469,13 @@ struct PreferenceOverrides {
 	uint32_t frames = 0;
 	bool hasLdacQuality = false;
 	uint32_t ldacQuality = 0;
+	bool hasHdDepth = false;
+	uint32_t hdDepth = 0;
 
 	bool ParameterChange() const
 	{
 		return hasBitrate || hasBitpool || hasBlocks || hasSubbands || hasAllocation || hasPreroll ||
-			   hasFrames || hasLdacQuality || hasPauseGrace;
+			   hasFrames || hasLdacQuality || hasPauseGrace || hasHdDepth;
 	}
 
 };
@@ -631,6 +640,10 @@ int CommandCodec(const std::vector<Device>& devices, const std::string& spec, co
 	if (overrides.hasLdacQuality)
 	{
 		preference.ldacQuality = overrides.ldacQuality;
+	}
+	if (overrides.hasHdDepth)
+	{
+		preference.aptxHdBitDepth = overrides.hdDepth;
 	}
 	if (overrides.hasPreroll)
 	{
@@ -1181,6 +1194,17 @@ int main(int argc, char** argv)
 			overrides.hasLdacQuality = true;
 			overrides.ldacQuality =
 				value == "high" ? 0u : value == "standard" ? 1u : 2u;
+		}
+		else if (arg == "--hd-depth" && position + 1 < args.size())
+		{
+			const std::string& value = args[++position];
+			if (value != "0" && value != "16" && value != "24")
+			{
+				std::fprintf(stderr, "--hd-depth takes 0 (default, 16-bit), 16 or 24\n");
+				return 2;
+			}
+			overrides.hasHdDepth = true;
+			overrides.hdDepth = value == "0" ? 0u : value == "16" ? 16u : 24u;
 		}
 		else if (arg == "--preroll" && position + 1 < args.size())
 		{

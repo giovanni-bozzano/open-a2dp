@@ -82,6 +82,7 @@ TEST(ConfigFile_RoundTripsEverySetting)
 	written.preference.sbcFramesPerPacket = 3;
 	written.preference.aacBitrate = 192000;
 	written.preference.ldacQuality = 2;
+	written.preference.aptxHdBitDepth = Ioctl::kHdBitDepth24;
 	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
 	{
 		written.endpointFormat.sampleRate[codec] = Ioctl::kEndpointRates[codec % Ioctl::kEndpointRateCount];
@@ -133,6 +134,21 @@ TEST(ConfigFile_ScopesKeysToTheirCodec)
 	CHECK_EQ(read.preference.prerollMs[Ioctl::kCodecLdac], 0u);
 	CHECK_EQ(read.endpointFormat.sampleRate[Ioctl::kCodecSbc], 0u);
 	CHECK_EQ(read.endpointFormat.sampleRate[Ioctl::kCodecAac], 44100u);
+}
+
+// The aptX HD input depth lives in its own section, like every codec's parameters: a bitDepth
+// under another section is not the HD setting, and a value the encoder cannot take refuses the
+// file instead of being dropped.
+TEST(ConfigFile_ScopesHdDepthToItsCodec)
+{
+	const std::string text = "version = 2\n\n[aptxhd]\nbitDepth = 24\n\n[sbc]\nbitDepth = 16\n";
+	const ConfigFile::Settings read = Read(text);
+	CHECK_EQ(read.preference.aptxHdBitDepth, 24u);
+	CHECK_EQ(read.preference.sbcBitpool, 0u);
+
+	ConfigFile::Settings settings = {};
+	const std::string unusable = "version = 2\n\n[aptxhd]\nbitDepth = 17\n";
+	CHECK(!ConfigFile::Parse(unusable.data(), unusable.size(), settings));
 }
 
 // A known key with a value this build cannot use refuses the whole file, because skipping it

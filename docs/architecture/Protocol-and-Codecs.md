@@ -27,7 +27,7 @@ configure the stream without a discovery from the PC.
 |---|---|---|---|
 | 1 | SBC | Always | Always |
 | 2 | AAC | Always | The AAC encoder is registered |
-| 3 | aptX HD | Always | The aptX HD encoder is registered and the pin can carry 24-bit stereo |
+| 3 | aptX HD | Always | The aptX HD encoder is registered and the pin can carry 16- or 24-bit stereo |
 | 4 | aptX | Always | The aptX encoder is registered and the pin can carry stereo |
 | 5 | LDAC | Always | The LDAC encoder is registered, the link carries its payload, and the pin is 44.1 kHz or above in stereo |
 | 6 | aptX LL | Always | The aptX LL encoder is registered, the pin is 16-bit stereo, and the codec is forced |
@@ -80,7 +80,7 @@ safety net, not the normal path.
 | SBC | 16, 32, 44.1, 48 kHz | mono, dual, stereo, joint stereo | 16-bit | RTP + one-byte SBC header + whole frames |
 | AAC-LC | 32, 44.1, 48 kHz | 1 or 2 | 16-bit; 24-in-32 narrowed | RTP + one LATM `AudioMuxElement` |
 | aptX | 44.1, 48 kHz | stereo | 16-bit; 24-in-32 narrowed | concatenated 4-byte frames, no RTP header |
-| aptX HD | 44.1, 48 kHz | stereo | 24-in-32 | RTP + concatenated 6-byte frames |
+| aptX HD | 44.1, 48 kHz | stereo | 16-bit expanded, or 24-in-32 | RTP + concatenated 6-byte frames |
 | LDAC | 44.1, 48, 88.2, 96 kHz | stereo | 16-bit or 24-in-32 | RTP + one-byte frame-count header + the encoder's frames |
 | aptX LL | 44.1, 48 kHz | stereo | 16-bit | concatenated 4-byte frames, no RTP header |
 
@@ -155,25 +155,32 @@ link's payload is dropped as a skip rather than sent.
 
 ## PCM depth
 
-24-bit audio is native end to end. The endpoint lists 24-in-32 while the stream
-will run aptX HD, and the PCM ring carries the depth of the stream Windows opened:
+24-bit audio is native end to end when aptX HD runs from a 24-in-32 endpoint. The
+endpoint lists that depth only while the stream will run aptX HD and its stored HD
+depth is 24; the default is the 16-bit endpoint Windows creates reliably, which
+aptX HD is fed from. The PCM ring carries the depth of the stream Windows opened:
 
-- **Endpoint format:** PCM subformat, `wBitsPerSample = 32`,
+- **Endpoint format:** 16-bit PCM, or PCM subformat with `wBitsPerSample = 32`,
   `wValidBitsPerSample = 24`, valid bits left-justified with the low byte zero.
-  This is the Windows convention and keeps whole bytes in the ring.
+  The latter is the Windows convention and keeps whole bytes in the ring.
 - **Ring:** bytes per frame follow the actual stream format, not the channel
   count, and the PCM ring is sized by time at the widest supported format.
 - **Encoder seam:** `PcmFormat` carries the depth and `Encode` takes bytes. SBC,
-  AAC and classic aptX declare 16-bit input; aptX HD declares 24-in-32.
+  AAC and classic aptX declare 16-bit input; aptX HD declares 24-in-32, and its
+  stream encoder accepts either ring depth.
 - **Conversion:** aptX HD consumes four 24-bit samples per channel as
   sign-extended `int32`, and returns 6 bytes per call; from 24-in-32 that is one
-  arithmetic shift right by 8 per sample. A 24-bit stream that negotiates SBC,
-  AAC or classic aptX is narrowed with a rounded, saturating conversion.
+  arithmetic shift right by 8 per sample. From 16-bit each sample becomes the
+  24-in-32 word with one left shift by 16 and a zero low byte, exactly the audio
+  the 16-bit stream carried. A 24-bit stream that negotiates SBC, AAC or classic
+  aptX is narrowed with a rounded, saturating conversion.
 
-Depth is not a setting. It follows the codec, because the Windows stream format
-is an input to codec selection, not its result, and Windows picks any format the
-endpoint lists. The list therefore carries one depth: 24-in-32 while the stream
-will run aptX HD, 16-bit for every other codec.
+For every codec but aptX HD the depth follows the codec, because the Windows
+stream format is an input to codec selection, not its result, and Windows picks
+any format the endpoint lists. The list therefore carries one depth. aptX HD's
+`[aptxhd] bitDepth = 16` (default) or `24` is the opt-in that makes the endpoint
+list 24-in-32; 16-bit input is expanded exactly, so it loses no resolution the
+stream had, while 24 keeps a 24-in-32 stream's extra input resolution.
 
 Shared mode mixes in float, so a 24-in-32 stream makes `audiodg` convert to 24
 bits instead of 16; it does not make delivery bit-exact. aptX HD remains a lossy

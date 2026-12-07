@@ -86,6 +86,7 @@ enum ControlId : int {
 	kPauseGraceCombo,
 	kSbcFramesCombo,
 	kLdacQualityCombo,
+	kAptxHdDepthCombo,
 	kApplyButton,
 	kDriverButton,
 	kRestoreButton,
@@ -145,6 +146,7 @@ constexpr WidestField kWidestFields[] = {
 	{kPauseGraceCombo, L"Default (3 s)"},
 	{kSbcFramesCombo, L"Default (fill the packet)"},
 	{kLdacQualityCombo, L"High (990 kbps)"},
+	{kAptxHdDepthCombo, L"24-bit (needs 24-bit stream)"},
 };
 
 // A combo box is created with the height of its drop-down list, which is never resized.
@@ -982,6 +984,13 @@ constexpr FieldTip kFieldTips[] = {
 	 L"High gives the best sound but needs a strong link. Use Standard or Mobile if audio "
 	 L"stutters or the headset is far away. This is a local setting - the headset is not told "
 	 L"which mode is in use - and it applies the next time an LDAC stream starts."},
+	{kAptxHdDepthCombo,
+	 L"How aptX HD is fed: 16-bit (default) or 24-bit.\n\n"
+	 L"16-bit keeps the endpoint on the format Windows creates reliably; each sample is "
+	 L"expanded exactly to the 24-bit word aptX HD encodes, so nothing the source carried is "
+	 L"lost. 24-bit makes the endpoint list a 24-in-32 stream instead. Choose it only if the "
+	 L"player and Windows create that stream, because some systems fail to start audio with "
+	 L"it. The change applies at the next stream start."},
 	{kPacingLeadCombo,
 	 L"How far ahead of Windows' audio clock the driver sends this codec's sound. This is the "
 	 L"main latency control for that codec. The value belongs to the codec whose tab is open, "
@@ -1408,6 +1417,7 @@ void SelectPreferenceValues(HWND hwnd)
 	SelectComboValueOrAdd(hwnd, kPauseGraceCombo, preference.pauseGraceMs[codec]);
 	SelectComboValueOrAdd(hwnd, kSbcFramesCombo, preference.sbcFramesPerPacket);
 	SelectComboValue(hwnd, kLdacQualityCombo, preference.ldacQuality);
+	SelectComboValueOrAdd(hwnd, kAptxHdDepthCombo, preference.aptxHdBitDepth);
 	SelectComboValue(hwnd, kFormatCombo,
 					 FormatComboValue(state->endpointFormat.sampleRate[codec],
 									  state->endpointFormat.channels[codec]));
@@ -2011,6 +2021,7 @@ void CreateControls(HWND hwnd)
 	CreateField(hwnd, L"Blocks", kBlocksCombo, static_cast<int>(CodecTab::Sbc), 1, 3, font);
 	CreateField(hwnd, L"Bitrate", kBitrateCombo, static_cast<int>(CodecTab::Aac), 0, 1, font);
 	CreateField(hwnd, L"Quality", kLdacQualityCombo, static_cast<int>(CodecTab::Ldac), 0, 1, font);
+	CreateField(hwnd, L"Input depth", kAptxHdDepthCombo, static_cast<int>(CodecTab::AptxHd), 0, 1, font);
 
 	CreateChild(hwnd, L"BUTTON", kApplyText, BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 10, 10, kApplyButton, font);
 	CreateChild(hwnd, L"BUTTON", kUseOpenA2dpText, BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 10, 10, kDriverButton,
@@ -2098,8 +2109,13 @@ void CreateControls(HWND hwnd)
 	AddComboItem(hwnd, kLdacQualityCombo, L"Standard (660 kbps)", 1);
 	AddComboItem(hwnd, kLdacQualityCombo, L"Mobile (330 kbps)", 2);
 
+	// The 16-bit entry is the stored default: it leaves the preference at zero, so an untouched
+	// sink writes nothing and keeps the endpoint Windows creates reliably.
+	AddComboItem(hwnd, kAptxHdDepthCombo, L"Default (16-bit)", 0);
+	AddComboItem(hwnd, kAptxHdDepthCombo, L"24-bit (needs 24-bit stream)", Ioctl::kHdBitDepth24);
+
 	for (const int id : {kBitpoolCombo, kBlocksCombo, kSubbandsCombo, kAllocationCombo, kPacingLeadCombo,
-						 kPauseGraceCombo, kSbcFramesCombo, kLdacQualityCombo})
+						 kPauseGraceCombo, kSbcFramesCombo, kLdacQualityCombo, kAptxHdDepthCombo})
 	{
 		SendMessageW(GetDlgItem(hwnd, id), CB_SETCURSEL, 0, 0);
 	}
@@ -2698,6 +2714,7 @@ bool SamePreference(const Ioctl::Preference& first, const Ioctl::Preference& sec
 		   first.sbcAllocation == second.sbcAllocation &&
 		   first.sbcFramesPerPacket == second.sbcFramesPerPacket &&
 		   first.ldacQuality == second.ldacQuality &&
+		   first.aptxHdBitDepth == second.aptxHdBitDepth &&
 		   SamePerCodec(first.prerollMs, second.prerollMs) &&
 		   SamePerCodec(first.pauseGraceMs, second.pauseGraceMs);
 }
@@ -2787,6 +2804,7 @@ void ApplySettings(HWND hwnd)
 	preference.pauseGraceMs[codec] = ComboValue(hwnd, kPauseGraceCombo);
 	preference.sbcFramesPerPacket = ComboValue(hwnd, kSbcFramesCombo);
 	preference.ldacQuality = ComboValue(hwnd, kLdacQualityCombo);
+	preference.aptxHdBitDepth = ComboValue(hwnd, kAptxHdDepthCombo);
 
 	// The combo carries the format of the open codec; the other codecs keep their own entry.
 	const uint32_t formatValue = ComboValue(hwnd, kFormatCombo);
@@ -2933,7 +2951,7 @@ void ApplyDarkControls(HWND hwnd)
 	EnumChildWindows(hwnd, UnthemeTextControl, 0);
 	for (const int id : {kSinkCombo, kCodecCombo, kFormatCombo, kBitrateCombo, kBitpoolCombo, kBlocksCombo,
 						 kSubbandsCombo, kAllocationCombo, kPacingLeadCombo, kPauseGraceCombo,
-						 kSbcFramesCombo, kLdacQualityCombo})
+						 kSbcFramesCombo, kLdacQualityCombo, kAptxHdDepthCombo})
 	{
 		SetWindowTheme(GetDlgItem(hwnd, id), L"DarkMode_CFD", nullptr);
 	}

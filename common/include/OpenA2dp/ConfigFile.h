@@ -38,7 +38,7 @@ constexpr bool SamePreference(const Ioctl::Preference& first, const Ioctl::Prefe
 		first.sbcBlocks != second.sbcBlocks || first.sbcSubbands != second.sbcSubbands ||
 		first.sbcAllocation != second.sbcAllocation ||
 		first.sbcFramesPerPacket != second.sbcFramesPerPacket ||
-		first.ldacQuality != second.ldacQuality)
+		first.ldacQuality != second.ldacQuality || first.aptxHdBitDepth != second.aptxHdBitDepth)
 	{
 		return false;
 	}
@@ -349,6 +349,14 @@ inline bool ApplyValue(const char* section, size_t sectionLength, const char* ke
 	{
 		return ReadNumber(value, valueLength, preference.ldacQuality);
 	}
+	if (codec == static_cast<int>(Ioctl::kCodecAptxHd) && KeyIs(key, keyLength, "bitDepth"))
+	{
+		// A depth the encoder cannot take refuses the file here, so the driver never has to
+		// discard the rest of a preference that holds one bad value.
+		return ReadNumber(value, valueLength, preference.aptxHdBitDepth) &&
+			(preference.aptxHdBitDepth == 0 || preference.aptxHdBitDepth == Ioctl::kHdBitDepth16 ||
+			 preference.aptxHdBitDepth == Ioctl::kHdBitDepth24);
+	}
 	return true;
 }
 
@@ -398,8 +406,8 @@ inline size_t Write(const Settings& settings, char* text, size_t capacity) noexc
 	}
 	Detail::CloseSection(writer, start);
 
-	// One section per codec, in the order the file documents them. Only SBC, AAC and LDAC carry
-	// a parameter beyond rate and channels; aptX and aptX HD are fixed-shape codecs.
+	// One section per codec, in the order the file documents them. SBC, AAC, LDAC and aptX HD
+	// carry a parameter beyond rate and channels; aptX is a fixed-shape codec.
 	static const struct
 	{
 		const char* name;
@@ -455,6 +463,15 @@ inline size_t Write(const Settings& settings, char* text, size_t capacity) noexc
 			if (preference.aacBitrate != 0)
 			{
 				writer.Key("bitrate = ", preference.aacBitrate);
+			}
+			break;
+		case Ioctl::kCodecAptxHd:
+			if (preference.aptxHdBitDepth != 0)
+			{
+				writer.String("# 16 feeds the 24-bit encoder from a 16-bit stream; 24 needs a "
+							  "24-in-32 stream.\r\nbitDepth = ");
+				writer.Number(preference.aptxHdBitDepth);
+				writer.String("\r\n");
 			}
 			break;
 		case Ioctl::kCodecLdac:

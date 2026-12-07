@@ -8,8 +8,8 @@
 // aptX HD frame covers only four samples per channel; the driver puts one record into one
 // RTP packet. A 44.1 kHz span is not a whole number of frames, so the samples a record
 // cannot encode carry into the next one and the packet sizes average out exactly. PCM comes
-// from the shared ring as 24-in-32 (the endpoint's 24-bit format), so the bytes are handed
-// to the encoder unchanged.
+// from the shared ring as 24-in-32 (the endpoint's 24-bit format) and is handed to the
+// encoder unchanged, or as 16-bit which is expanded exactly to the same 24-in-32 words.
 //
 // No OS calls, no threads: the service supplies the encoder, the clock and the rings.
 
@@ -31,6 +31,9 @@ struct AptxHdStreamParams {
 	// Real time the pacing sends ahead of the clock, from the stored preference; 0 keeps the
 	// default. A shorter lead lowers latency by spending the sink's jitter margin.
 	uint32_t prerollMs = 0;
+	// Depth of the PCM in the ring: 16, or 24 for 24-in-32 words. The encoder itself always
+	// takes 24-in-32; 16-bit samples are widened by shifting each one into the high bytes.
+	uint16_t bitsPerSample = AptxHd::kBitsPerSample;
 };
 
 struct AptxHdStreamStats {
@@ -51,8 +54,9 @@ public:
 	AptxHdStreamEncoder& operator=(const AptxHdStreamEncoder&) = delete;
 
 	// Starts a stream. `encoder` must take 24-in-32 PCM for `params` and is owned by this
-	// object. PCM already buffered in the ring is the beginning of playback, kept by the
-	// driver; the first pump sends the preroll as silence in front of it.
+	// object; `params.bitsPerSample` says whether the ring holds 24-in-32 or 16-bit samples.
+	// PCM already buffered in the ring is the beginning of playback, kept by the driver; the
+	// first pump sends the preroll as silence in front of it.
 	bool Start(std::unique_ptr<IA2dpEncoder> encoder, const AptxHdStreamParams& params,
 			   uint64_t startTimeUs) noexcept;
 
@@ -103,7 +107,8 @@ private:
 	bool active_ = false;
 	bool discontinuity_ = false;
 
-	uint32_t sampleBytes_ = 0;   // interleaved 24-in-32 bytes for all channels
+	uint32_t sampleBytes_ = 0;     // encoded interleaved 24-in-32 bytes for all channels
+	uint32_t ringSampleBytes_ = 0; // bytes one ring frame occupies: 24-in-32, or 16-bit
 	uint32_t samplesPerFrame_ = 0;
 	uint32_t spanSamples_ = 0;   // one 10 ms record's worth of clock
 	uint32_t carrySamples_ = 0;  // samples the previous record left for this one
@@ -111,11 +116,12 @@ private:
 	// reaches the driver with that record instead of staying in the service's statistics.
 	uint32_t pendingSilence_ = 0;
 	size_t maxFrames_ = 0;
-	std::vector<uint8_t> pcmRecord_;  // (spanSamples_ + samplesPerFrame_ - 1) * sampleBytes_
+	std::vector<uint8_t> pcmRecord_;  // (spanSamples_ + samplesPerFrame_ - 1) * ringSampleBytes_
+	std::vector<uint8_t> wideRecord_; // pcmRecord_ widened to 24-in-32 for a 16-bit stream
 	std::vector<uint8_t> frameData_;  // maxFrames_ * AptxHd::kFrameBytes
 	std::vector<size_t> frameSizes_;
 	std::vector<uint8_t> payload_;    // Ioctl::kMaxFramePayload
-	std::vector<uint8_t> carryPcm_;   // (samplesPerFrame_ - 1) * sampleBytes_
+	std::vector<uint8_t> carryPcm_;   // (samplesPerFrame_ - 1) * ringSampleBytes_
 };
 
 } // namespace OpenA2dp

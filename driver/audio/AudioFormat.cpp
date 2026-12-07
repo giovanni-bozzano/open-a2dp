@@ -269,12 +269,14 @@ Ioctl::Preference StoredPreference(_In_ DEVICE_CONTEXT* ctx)
 	return preference;
 }
 
-// Whether the endpoint carries 24-in-32 instead of 16-bit: the stream will run aptX HD, the one
-// codec that reads that depth. Windows picks whatever listed format it likes and ignores the
-// order, so the endpoint only ever lists one depth: offering both left it on a 24-in-32 stream
-// for codecs that take 16-bit. HD is forced, or the choice is automatic and HD is the best codec
-// that can run - LDAC ranks above it and takes 16-bit. A provider is registered and this
-// connection's discovery found the codec in either case.
+// Whether the endpoint carries 24-in-32 instead of 16-bit. It does only when the stream will
+// run aptX HD, the one codec that reads that depth, and the stored HD depth is 24: the default
+// 16-bit endpoint feeds HD by expanding each sample in the encoder. Windows picks whatever
+// listed format it likes and ignores the order, so the endpoint only ever lists one depth:
+// offering both left it on a 24-in-32 stream for codecs that take 16-bit. HD is forced, or the
+// choice is automatic and HD is the best codec that can run - LDAC ranks above it and takes
+// 16-bit. A provider is registered and this connection's discovery found the codec in either
+// case.
 bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 {
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
@@ -285,6 +287,10 @@ bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 		return false;
 	}
 	const Ioctl::Preference preference = StoredPreference(ctx);
+	if (Ioctl::EffectiveHdBitDepth(preference.aptxHdBitDepth) != Ioctl::kHdBitDepth24)
+	{
+		return false;
+	}
 	if ((preference.flags & Ioctl::kPreferenceForceCodec) != 0)
 	{
 		return preference.codec == Ioctl::kCodecAptxHd;

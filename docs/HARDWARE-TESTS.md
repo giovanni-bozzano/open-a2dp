@@ -403,12 +403,15 @@ These need a real player and a real sink: no scripted helper can stand in for ei
 **T27 aptX HD negotiation and 24-bit path (S/A)** — service running, sink advertises aptX HD.
 1. `OpenA2dpCtl codec auto`, connect and play. `OpenA2dpCtl status` lists aptX HD under
    `sink codecs` and reports `codec aptX HD, <rate> Hz, 2 ch, 576000 bps` (529200 at 44.1 kHz).
-2. Driver log shows `sink offers aptX HD`, `endpoint formats ... 24-bit`,
-   `configured codec aptX HD IE D7 00 00 00` and `aptX HD <rate> Hz stereo 24-bit, ... frames
-   from service`; after a minute `send failures` and `underruns` stay at 0.
+2. Driver log shows `sink offers aptX HD`, `endpoint formats ... 16-bit`,
+   `configured codec aptX HD IE D7 00 00 00` and `aptX HD <rate> Hz stereo, 16-bit input, ...
+   frames from service`; after a minute `send failures` and `underruns` stay at 0.
 3. `OpenA2dpCtl codec sbc` while streaming: it renegotiates in the same connection and the
-   endpoint keeps playing (no silence) through the rounded 24->16 downconvert.
-4. `OpenA2dpCtl codec aptxhd` on a sink that does not advertise it: refused, stored
+   endpoint keeps playing (no silence) through the rounded 16-bit path.
+4. `OpenA2dpCtl codec aptxhd --hd-depth 24`: the endpoint rebuilds at 24-bit and the log shows
+   `endpoint formats ... 24-bit` and `aptX HD <rate> Hz stereo, 24-bit input`. `--hd-depth 16`
+   returns to the default 16-bit listing. The sink stays in sync at both depths.
+5. `OpenA2dpCtl codec aptxhd` on a sink that does not advertise it: refused, stored
    preference unchanged.
 
 **T28 classic aptX negotiation and 16-bit path (S/A)** — service running, sink advertises
@@ -423,10 +426,10 @@ classic aptX but not aptX HD.
 3. A sink advertising both aptX codecs selects aptX HD; forcing `codec aptx` rebuilds the
    endpoint listing at 16-bit and the same AVDTP connection moves to classic aptX, which
    plays whether or not the engine reopens the stream at that depth (a still-24-bit stream
-   is narrowed in the service); forcing `codec aptxhd` rebuilds the listing at 24-bit,
-   logs `jack unplugged for 80 ms so Windows rebuilds the endpoint` so the engine reopens
-   the stream at 24-bit, and switches back. Expect a brief silence at each change, not a
-   reconnect.
+   is narrowed in the service); forcing `codec aptxhd` rebuilds the listing at the stored HD
+   depth (16-bit by default, 24-in-32 with `--hd-depth 24`), logs `jack unplugged for 80 ms so
+   Windows rebuilds the endpoint` so the engine reopens the stream at that depth, and
+   switches back. Expect a brief silence at each change, not a reconnect.
 4. `OpenA2dpCtl codec aptx` on a sink that does not advertise it: refused, stored
    preference unchanged.
 

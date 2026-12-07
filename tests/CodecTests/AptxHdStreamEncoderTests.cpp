@@ -24,6 +24,28 @@ struct TestRing {
 	}
 };
 
+// The same audio in the two depths the endpoint can carry: 16-bit samples, and the 24-in-32
+// words a 24-bit stream would carry for them.
+void WriteNarrowPcm(TestRing& ring, int16_t firstSample, uint32_t frames)
+{
+	for (uint32_t frame = 0; frame < frames; ++frame) {
+		const int16_t samples[2] = {
+			static_cast<int16_t>(firstSample + static_cast<int16_t>(frame)),
+			static_cast<int16_t>(firstSample - static_cast<int16_t>(frame))};
+		REQUIRE(ring.view.Write(samples, sizeof(samples)));
+	}
+}
+
+void WriteWideShiftedPcm(TestRing& ring, int16_t firstSample, uint32_t frames)
+{
+	for (uint32_t frame = 0; frame < frames; ++frame) {
+		const int32_t samples[2] = {
+			static_cast<int32_t>(static_cast<int16_t>(firstSample + static_cast<int16_t>(frame))) << 16,
+			static_cast<int32_t>(static_cast<int16_t>(firstSample - static_cast<int16_t>(frame))) << 16};
+		REQUIRE(ring.view.Write(samples, sizeof(samples)));
+	}
+}
+
 // 24-in-32 stereo PCM: the low byte is always zero, as Windows writes it.
 void WriteWidePcm(TestRing& ring, int32_t firstSample, uint32_t frames)
 {
@@ -208,4 +230,54 @@ TEST(AptxHdStream_RecordSamplesLockToFourSpans)
 	}
 	// Four spans are exactly 1764 samples, so nothing is owed to the clock here.
 	CHECK_EQ(total, uint32_t{1764});
+}
+
+// A 16-bit pin feeds the 24-bit encoder exactly: each sample becomes the 24-in-32 word a 24-bit
+// stream would have carried, so both depths produce byte-identical frames. The expansion adds
+// no resolution, but it must not change the audio either.
+TEST(AptxHdStream_16BitPcmExpandsExactlyTo24BitWords)
+{
+	TestRing widePcm(64 * 1024);
+	TestRing narrowPcm(64 * 1024);
+	TestRing wideFrames(64 * 1024);
+	TestRing narrowFrames(64 * 1024);
+
+	AptxHdStreamParams wideParams;
+	wideParams.sampleRate = 48000;
+	AptxHdStreamParams narrowParams = wideParams;
+	narrowParams.bitsPerSample = 16;
+
+	AptxHdStreamEncoder wideStream;
+	AptxHdStreamEncoder narrowStream;
+	REQUIRE(wideStream.Start(MakeEncoder(AptxHd::kSampleRate48000), wideParams, 0));
+	REQUIRE(narrowStream.Start(MakeEncoder(AptxHd::kSampleRate48000), narrowParams, 0));
+
+	WriteWideShiftedPcm(widePcm, 1, 480);
+	WriteNarrowPcm(narrowPcm, 1, 480);
+	REQUIRE(wideStream.Pump(0, widePcm.view, wideFrames.view, 8));
+	REQUIRE(narrowStream.Pump(0, narrowPcm.view, narrowFrames.view, 8));
+
+	CHECK_EQ(narrowStream.Stats().records, uint64_t{6});
+	CHECK_EQ(narrowStream.Stats().pcmBytes, uint64_t{480 * 4});
+	CHECK_EQ(narrowStream.Stats().encodeErrors, uint64_t{0});
+	CHECK_EQ(narrowPcm.view.ReadableBytes(), uint32_t{0});
+	CHECK_EQ(narrowFrames.view.ReadableBytes(), wideFrames.view.ReadableBytes());
+
+	uint8_t wideStorage[Ioctl::kMaxFrameRecordBytes];
+	uint8_t narrowStorage[Ioctl::kMaxFrameRecordBytes];
+	FrameRecord::Record wideRecord;
+	FrameRecord::Record narrowRecord;
+	for (;;) {
+		const FrameRecord::ReadResult wideRead =
+			FrameRecord::Read(wideFrames.view, wideStorage, sizeof(wideStorage), wideRecord);
+		const FrameRecord::ReadResult narrowRead =
+			FrameRecord::Read(narrowFrames.view, narrowStorage, sizeof(narrowStorage), narrowRecord);
+		REQUIRE(wideRead == narrowRead);
+		if (wideRead != FrameRecord::ReadResult::Record) {
+			break;
+		}
+		CHECK_EQ(narrowRecord.samples, wideRecord.samples);
+		CHECK_EQ(narrowRecord.payloadLength, wideRecord.payloadLength);
+		CHECK(std::memcmp(narrowRecord.payload, wideRecord.payload, wideRecord.payloadLength) == 0);
+	}
 }
