@@ -422,8 +422,6 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 	return 0;
 }
 
-// The checks an aptX configuration shares: a registered provider, the codec's depth in
-// stereo, and the endpoint's rate among those the sink offered.
 // The Ioctl::kCodec* value a configuration IE describes: the two aptX codecs share
 // Avdtp::CodecType::Vendor, so only their own IE tells them apart. False for a codec this build
 // does not implement.
@@ -467,6 +465,8 @@ static bool IeCodecValue(Avdtp::CodecType codec, const uint8_t* ie, size_t ieLen
 	return false;
 }
 
+// The checks an aptX configuration shares: a registered provider, the codec's depth in
+// stereo, and the endpoint's rate among those the sink offered.
 static uint8_t ValidateAptxConfiguration(DEVICE_CONTEXT* ctx, uint32_t codecValue, uint16_t bitsPerSample,
 										 uint8_t capabilities)
 {

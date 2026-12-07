@@ -431,8 +431,6 @@ private:
 		uint8_t seid;
 	};
 
-	// One sink SEP we could configure, best score first. Kept after the selection
-	// so a rejected SET_CONFIGURATION can fall back to the next candidate (AAC -> SBC).
 	// One sink SEP as it advertised itself, whether or not the selection used it. Kept for the
 	// whole connection so a codec switch can configure it without asking the sink to discover
 	// again, which some sinks never answer.
@@ -444,6 +442,8 @@ private:
 		size_t ieLength;
 	};
 
+	// One sink SEP we could configure, best score first. Kept after the selection
+	// so a rejected SET_CONFIGURATION can fall back to the next candidate (AAC -> SBC).
 	struct Candidate {
 		uint32_t score;
 		uint8_t remoteSeid;
