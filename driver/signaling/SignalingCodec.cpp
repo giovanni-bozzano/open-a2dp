@@ -142,7 +142,12 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 		preference = ctx->Preference;
 		KeReleaseSpinLock(&ctx->PreferenceLock, irql);
 	}
-	const bool forceCodec = (preference.flags & Ioctl::kPreferenceForceCodec) != 0;
+	// While a provider that served the configured stream is missing, the fallback takes a codec the
+	// driver encodes itself, as DesiredCodec and ValidateConfig already allow: the forced choice
+	// cannot run then, and refusing every other SEP for it leaves the session with nothing to
+	// configure, which a sink answers by dropping the connection.
+	const bool forceCodec = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
+		InterlockedCompareExchange(&ctx->ProviderFallback, 0, 0) == 0;
 
 	// Which codecs the sink actually advertises is otherwise invisible in the log,
 	// and "AAC never wins" looks the same whether the sink lacks it or we skipped it.
