@@ -36,10 +36,13 @@ kernel and service paths.
   records. The RTP timestamp moves past the dropped span, so the sink hears one
   gap rather than stale audio followed by a permanent offset.
 - The PCM consumer, the SBC pacer or the service, moves its clock past the PCM
-  the copy dropped. The ring's tail counts reads and discards alike, so the
-  consumer sees what went beyond its own reads (`PcmBacklog::TrimWatch`).
-  Otherwise its clock would still count on that audio and pad it back as
-  silence a few packets later: a second gap for the same backlog.
+  the copy dropped that its clock still counted on. The ring's tail counts reads
+  and discards alike, so the consumer sees what went beyond its own reads
+  (`PcmBacklog::TrimWatch`), and skips only what its clock is owed and the ring
+  can no longer supply (`PcmBacklog::TrimSkip`). Otherwise its clock would pad
+  that audio back as silence a few packets later: a second gap for the same
+  backlog. The rest of a trim is audio the ring held beyond the clock; skipping
+  it too would let the ring refill to the same depth and trim again.
 - A consumer that finds itself further behind the lead with its audio gone
   restarts at the lead instead of padding the gap. The service carries the skipped
   samples in the next record so the timestamp follows.

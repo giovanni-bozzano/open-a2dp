@@ -56,11 +56,20 @@ inline uint32_t Trim(RingBufferView& ring, uint32_t limitBytes, uint32_t frameBy
 	return ring.Discard(trim);
 }
 
+// How much of a trim a clock-paced consumer has to skip. Only the part its clock is owed and the
+// ring can no longer supply: left on the clock, that part would be padded back as silence later -
+// a second gap for the one backlog the trim paid for. The rest of the trim was backlog the clock
+// had not reached yet; skipping it too would hold the consumer off until the ring refilled to the
+// same depth, so the latency the trim was meant to remove would come straight back and trim again.
+constexpr uint64_t TrimSkip(uint32_t trimmedFrames, uint64_t dueSamples, uint64_t availableSamples) noexcept
+{
+	const uint64_t shortfall = dueSamples > availableSamples ? dueSamples - availableSamples : 0;
+	return shortfall < trimmedFrames ? shortfall : trimmedFrames;
+}
+
 // The audio the producer trimmed from under one consumer. The ring's tail moves for reads and
-// discards alike, so whatever moved it past this consumer's own reads was trimmed. A consumer
-// paced by a clock has to skip its clock by that much: the trim dropped audio the clock had
-// already counted on, and left alone the clock stays ahead of the ring by it, so a later unit is
-// padded with the same amount of silence - a second gap for the one backlog the trim paid for.
+// discards alike, so whatever moved it past this consumer's own reads was trimmed; TrimSkip says
+// how much of it the consumer's clock moves past.
 class TrimWatch {
 public:
 	// Starts counting from the ring as it is now.

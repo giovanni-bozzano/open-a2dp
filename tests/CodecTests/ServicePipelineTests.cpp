@@ -416,9 +416,10 @@ TEST(ServicePipeline_AacStallSkipsTheGap)
 }
 
 // A hold-off too short for the restart, and a trim of the PCM ring: the copy drops audio the
-// service's clock still counted on. The service has to skip that audio on its clock,
-// as the trim's own gap; otherwise the clock runs ahead of the ring by it and a later record pads
-// it back as silence - a second gap for the one backlog.
+// service's clock still counted on. The service has to skip that part on its clock, as the trim's
+// own gap; otherwise the clock runs ahead of the ring by it and a later record pads it back as
+// silence - a second gap for the one backlog. The rest of the trim was audio the ring held beyond
+// the clock, which only shortens the latency.
 TEST(ServicePipeline_AptxTrimSkipsTheClock)
 {
 	TestRing pcm(256 * 1024);
@@ -462,7 +463,59 @@ TEST(ServicePipeline_AptxTrimSkipsTheClock)
 	}
 
 	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
-	CHECK_EQ(timeline.skipped - skippedBefore, static_cast<uint64_t>(trimmed));
+	const uint64_t skipped = timeline.skipped - skippedBefore;
+	CHECK(skipped > 0);
+	CHECK(skipped < static_cast<uint64_t>(trimmed));
 	CHECK_EQ(timeline.silence, uint64_t{0});
 	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
+}
+
+// The ring holds more audio than the clock asks for - a stream restarted with a shorter lead than
+// the one the copy kept PCM for - and the copy trims it back to the lead. The clock had not reached
+// that audio, so it must not skip it: the trim is what returns the stream to its lead. Skipping it
+// would hold the service off until the ring refilled to the same depth, and the copy would trim
+// again on every pass.
+TEST(ServicePipeline_AacTrimOfABacklogShortensIt)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+	constexpr uint32_t kRate = 44100;
+	constexpr uint32_t kFrameBytes = 2 * sizeof(int16_t);
+	const uint32_t tickSamples = kRate / 100;
+	const uint32_t preroll = kRate * Ioctl::EffectivePrerollMs(0) / 1000;
+	const uint32_t backlog = kRate * 90 / 1000;
+
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+
+	Timeline timeline;
+	FeedPcm(pcm, preroll + backlog, kRate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 1; tick <= 20; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	const uint32_t before = pcm.view.ReadableBytes() / kFrameBytes;
+	const uint32_t trim = backlog / 2;
+	REQUIRE(before >= trim + 2 * tickSamples);
+
+	// The copy drops part of the backlog the clock never asked for.
+	const uint32_t trimmed = pcm.view.Discard(trim * kFrameBytes) / kFrameBytes;
+	REQUIRE(trimmed == trim);
+
+	for (uint32_t tick = 21; tick <= 100; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	CHECK_EQ(timeline.skipped, uint64_t{0});
+	CHECK_EQ(timeline.silence, uint64_t{0});
+	CHECK(pcm.view.ReadableBytes() / kFrameBytes + trim / 2 <= before);
 }

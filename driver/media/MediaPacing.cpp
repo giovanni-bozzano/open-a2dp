@@ -131,12 +131,21 @@ static bool SendSbcPacket(DEVICE_CONTEXT* ctx, bool tick)
 
 void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
 {
-	// PCM the copy trimmed is timeline the stream moves past: left on the clock it would be owed
-	// again, and a later packet would pad it back as silence after the trim already cost a gap.
+	// PCM the copy trimmed that the clock still counted on is timeline the stream moves past: left
+	// on the clock it would be owed again, and a later packet would pad it back as silence after
+	// the trim already cost a gap.
 	const RingBufferView ring(ctx->PcmRingHeader, ctx->PcmRingData);
 	const uint32_t trimmed = ctx->SbcPcmTrim.TakeTrimmedFrames(ring, ctx->PinBytesPerFrame);
-	ctx->MediaSamplesSent += trimmed;
-	ctx->RtpTimestamp += trimmed;
+	if (trimmed != 0)
+	{
+		const ULONGLONG target = TargetSamples(ctx, ctx->Encoder.GetParams().sampleRate);
+		const uint64_t owed = target > ctx->MediaSamplesSent ? target - ctx->MediaSamplesSent : 0;
+		const uint64_t available = PcmSamples(ctx) +
+			static_cast<uint64_t>(ctx->SbcLeadSilenceFrames) * ctx->Encoder.GetParams().SamplesPerFrame();
+		const ULONG skip = static_cast<ULONG>(PcmBacklog::TrimSkip(trimmed, owed, available));
+		ctx->MediaSamplesSent += skip;
+		ctx->RtpTimestamp += skip;
+	}
 	for (ULONG i = 0; i < MediaSendSlots && SendSbcPacket(ctx, tick); ++i)
 	{
 	}
