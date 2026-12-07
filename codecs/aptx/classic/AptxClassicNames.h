@@ -1,6 +1,7 @@
 #pragma once
 
-// Forced into every classic aptX source (codecs/OpenA2dpCodecs.vcxproj), never included by hand.
+// Forced into every classic aptX source by each project that compiles them
+// (codecs/OpenA2dpCodecs.vcxproj and service/OpenA2dpSvc.vcxproj); never included by hand.
 //
 // The classic aptX and aptX HD encoders are vendored unmodified, and both define these functions
 // with external linkage: XBT_INLINE_ is plain `inline` under MSVC. Several have the same name but
