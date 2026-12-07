@@ -607,6 +607,9 @@ struct DEVICE_CONTEXT
 	// cleared only by RESET_COUNTERS.
 	volatile LONG64 FramesTrimmed;
 	ULONGLONG FrameTrimLogTime;
+	// When the last "skipped its clock" line was written, so a stream that keeps doing it cannot
+	// flood the debug output.
+	ULONGLONG SkipLogTime;
 	volatile LONG64 Underruns;
 	volatile LONG64 SendFailures;
 	// PCM the encoder service had to zero-fill because the ring was short: the other half of the

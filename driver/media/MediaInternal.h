@@ -99,6 +99,7 @@ void TickService(DEVICE_CONTEXT* ctx, bool tick);
 inline void MediaStatsReset(DEVICE_CONTEXT* ctx)
 {
 	ctx->FrameTrimStrikes = 0;
+	ctx->SkipLogTime = 0;
 	ctx->LastRecordTime = 0;
 	ctx->MediaSendPending = FALSE;
 	ctx->MediaSendLogTime = 0;

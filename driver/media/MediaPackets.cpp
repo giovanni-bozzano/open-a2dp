@@ -264,6 +264,19 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 	// past the gap here, at the record it precedes, whether or not this packet goes out.
 	ctx->RtpTimestamp += skippedSamples;
 	ctx->MediaSamplesSent += skippedSamples;
+	// The encoder moved its clock past PCM the driver dropped after a stall. That is a gap the
+	// listener hears and audio the pacer will not ask for again, so it belongs in the log next to
+	// the trim it came with: without it a stream that keeps skipping looks like a slow codec.
+	if (skippedSamples != 0 && ctx->ActiveSampleRate != 0)
+	{
+		const ULONGLONG now = KeQueryInterruptTime();
+		if (now - ctx->SkipLogTime >= UnderrunLogInterval)
+		{
+			ctx->SkipLogTime = now;
+			OA2DP_WARN(ctx, "Media", "%s skipped %u ms of its clock (the stream was held off)",
+				CodecValueName(ctx->ActiveCodec), skippedSamples * 1000 / ctx->ActiveSampleRate);
+		}
+	}
 	if (length == 0)
 	{
 		return 0;
