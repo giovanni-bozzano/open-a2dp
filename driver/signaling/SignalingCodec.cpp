@@ -275,10 +275,10 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 			// LDAC is specified around 2-DH5 packets; a link whose payload is smaller cannot
 			// carry it, and the encoder would spend the stream cutting frames to fit.
 			const size_t ldacPayload = MediaSelectionPayload(ctx);
-			if (ldacPayload < Ldac::kMinMtuBytes)
+			if (ldacPayload < Ldac::kMinPayloadBytes)
 			{
 				OA2DP_WARN(ctx, "AVDTP", "the link carries %u bytes per packet, LDAC needs %u",
-					static_cast<unsigned>(ldacPayload), static_cast<unsigned>(Ldac::kMinMtuBytes));
+					static_cast<unsigned>(ldacPayload), static_cast<unsigned>(Ldac::kMinPayloadBytes));
 				return 0;
 			}
 			if (ctx->PinChannels != 2 || !AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample))
@@ -551,7 +551,7 @@ uint8_t ValidateConfig(void* context, Avdtp::CodecType codec, const uint8_t* ie,
 				return static_cast<uint8_t>(Avdtp::ErrorCode::NotSupportedCodecType);
 			}
 			const size_t ldacPayload = MediaSelectionPayload(ctx);
-			if (ldacPayload < Ldac::kMinMtuBytes)
+			if (ldacPayload < Ldac::kMinPayloadBytes)
 			{
 				return static_cast<uint8_t>(Avdtp::ErrorCode::UnsupportedConfiguration);
 			}

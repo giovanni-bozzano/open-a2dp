@@ -110,7 +110,7 @@ private:
 	bool convert24_ = false;
 	std::vector<uint8_t> pcmRecord_;    // samplesPerFrame_ * ringSampleBytes_
 	std::vector<uint8_t> narrowRecord_; // the same record as 16-bit samples, when convert24_
-	std::vector<uint8_t> frameData_;    // up to kMaxFrameBytes
+	std::vector<uint8_t> frameData_;    // one packet: payload header and frames
 	std::vector<uint8_t> payload_;      // Ioctl::kMaxFramePayload
 };
 

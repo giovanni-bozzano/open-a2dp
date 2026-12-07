@@ -11,8 +11,8 @@ using namespace Ldac;
 
 namespace {
 
-// LDAC frames are variable length and the encoder decides each one, so the payload carries the
-// bytes it returned unchanged: the transport frame already holds what the sink needs.
+// LDAC frames are variable length and the encoder decides each one, so the packet carries the
+// bytes it returned unchanged behind the one-byte media payload header that counts them.
 class LdacEncoder final : public IA2dpEncoder {
 public:
 	LdacEncoder(uint32_t sampleRate, uint8_t quality) noexcept
@@ -38,12 +38,12 @@ public:
 		return PcmFormat{sampleRate_, 2, kBitsPerSample};
 	}
 	uint32_t SamplesPerFrame() const noexcept override { return kSamplesPerFrame; }
-	size_t MaxFrameBytes() const noexcept override { return kMaxFrameBytes; }
+	size_t MaxFrameBytes() const noexcept override { return kMaxFrameBytes + kMediaHeaderBytes; }
 
 	HRESULT Encode(const uint8_t* pcm, uint8_t* out, size_t capacity, size_t& written) noexcept override
 	{
 		written = 0;
-		if (!initialised_ || pcm == nullptr || out == nullptr || capacity < kMaxFrameBytes) {
+		if (!initialised_ || pcm == nullptr || out == nullptr || capacity < MaxFrameBytes()) {
 			return E_INVALIDARG;
 		}			// The encoder consumes its input unit as bytes of PCM; one unit is 128 interleaved
 			// 16-bit stereo samples.
@@ -68,17 +68,19 @@ public:
 		if (streamBytes == 0) {
 			return S_OK;
 		}
-		std::memcpy(out, buffer_.data(), static_cast<size_t>(streamBytes));
-		written = static_cast<size_t>(streamBytes);
+		// The sink takes the frame count from the payload header, not from the bytes behind it.
+		out[0] = static_cast<uint8_t>(static_cast<uint8_t>(frames) & kFrameCountMask);
+		std::memcpy(out + kMediaHeaderBytes, buffer_.data(), static_cast<size_t>(streamBytes));
+		written = static_cast<size_t>(streamBytes) + kMediaHeaderBytes;
 		return S_OK;
 	}
 
 	size_t FramesPerPacket(size_t payloadCapacity) const noexcept override
 	{
 		// One encode output is one media packet, whatever it holds. A link too small for LDAC's
-		// 2-DH5 MTU is reported as no capacity at all, which keeps the stream encoder from
-		// starting on it.
-		return payloadCapacity >= kMinMtuBytes ? 1 : 0;
+		// 2-DH5 MTU and its payload header is reported as no capacity at all, which keeps the
+		// stream encoder from starting on it.
+		return payloadCapacity >= kMinPayloadBytes ? 1 : 0;
 	}
 
 	size_t BuildMediaPayload(const uint8_t* frames, const size_t* frameSizes, size_t frameCount,

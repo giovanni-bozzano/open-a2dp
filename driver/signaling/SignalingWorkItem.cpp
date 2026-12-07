@@ -158,7 +158,7 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 	const size_t ldacPayload = MediaSelectionPayload(ctx);
 	const bool ldacUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecLdac) && offers(Ioctl::kSinkCodecLdac) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample) && ctx->PinChannels == 2 &&
-		ldacPayload >= Ldac::kMinMtuBytes;
+		ldacPayload >= Ldac::kMinPayloadBytes;
 	// LL is a latency choice, so it is selectable only when forced: it never enters the
 	// automatic order below.
 	const bool aptxLlUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptxLl) &&
@@ -190,7 +190,7 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 				offers(Ioctl::kSinkCodecLdac),
 				ctx->PinChannels != 2 || !AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample)
 					? "the endpoint is not 16- or 24-bit stereo"
-					: "the link carries less than the 679 bytes per packet LDAC needs");
+					: "the link carries less than the 680 bytes per packet LDAC needs");
 			break;
 		case Ioctl::kCodecAptxHd:
 			if (hdUsable)

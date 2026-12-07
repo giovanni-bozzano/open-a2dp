@@ -34,9 +34,16 @@ constexpr uint8_t kChannelMask = kChannelMono | kChannelDual | kChannelStereo;
 constexpr uint32_t kSamplesPerFrame = 128;
 // One encode call returns up to this many bytes of transport frames.
 constexpr size_t kMaxFrameBytes = 1024;
+// Every LDAC media packet starts with a one-byte payload header after the RTP header, as SBC's
+// does: the number of LDAC frames the packet carries, in the low four bits (AOSP's
+// A2DP_BuildMediaPayloadHeaderLdac). A sink reads the frames only after it.
+constexpr size_t kMediaHeaderBytes = 1;
+constexpr uint8_t kFrameCountMask = 0x0F;
 // LDAC is defined around 2-DH5 packets, so a link whose media payload is smaller cannot carry
-// it and its highest quality needs the full 679 bytes.
+// it and its highest quality needs the full 679 bytes of frames.
 constexpr uint32_t kMinMtuBytes = 679;
+// The media payload a link has to carry for LDAC: those frames behind the payload header.
+constexpr uint32_t kMinPayloadBytes = kMinMtuBytes + static_cast<uint32_t>(kMediaHeaderBytes);
 // Interleaved 16-bit stereo, the depth the encoder is fed: LDAC's own advantage over lower
 // bitrates is its transform and bit allocation, and the endpoint format stays 16-bit.
 constexpr uint16_t kBitsPerSample = 16;

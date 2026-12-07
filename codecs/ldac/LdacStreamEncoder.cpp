@@ -36,7 +36,8 @@ bool LdacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const LdacS
 	// transport frame; another encoder shape would write past the frame buffer.
 	if (format.sampleRate != params.sampleRate || format.channels != params.channels ||
 		format.bitsPerSample != Ldac::kBitsPerSample || params.channels != 2 ||
-		samplesPerFrame != Ldac::kSamplesPerFrame || maxFrameBytes > Ldac::kMaxFrameBytes ||
+		samplesPerFrame != Ldac::kSamplesPerFrame ||
+		maxFrameBytes > Ldac::kMaxFrameBytes + Ldac::kMediaHeaderBytes ||
 		params.sampleRate % 100 != 0 || encoder->FramesPerPacket(Ioctl::kMaxFramePayload) == 0) {
 		return false;
 	}

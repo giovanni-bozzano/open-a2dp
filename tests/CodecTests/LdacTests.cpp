@@ -213,7 +213,7 @@ TEST(Ldac_EncoderRunsAt96k)
 	CHECK_EQ(encoder->InputFormat().sampleRate, uint32_t{96000});
 
 	std::vector<uint8_t> pcm = Tone(96000);
-	std::vector<uint8_t> out(kMaxFrameBytes);
+	std::vector<uint8_t> out(encoder->MaxFrameBytes());
 	size_t packetBytes = 0;
 	for (int call = 0; call < 8 && packetBytes == 0; ++call) {
 		size_t written = 0;
@@ -221,7 +221,10 @@ TEST(Ldac_EncoderRunsAt96k)
 		packetBytes = written;
 	}
 	CHECK(packetBytes > 0);
-	CHECK(packetBytes <= kMaxFrameBytes);
+	// The packet starts with the payload header that counts its frames, and holds no more than
+	// the 2-DH5 packet the encoder was opened for.
+	CHECK((out[0] & kFrameCountMask) != 0);
+	CHECK(packetBytes <= kMinPayloadBytes);
 }
 
 TEST(Ldac_FactoryBuildsTheVendorCodec)
@@ -249,7 +252,7 @@ TEST(Ldac_MobileQualityProducesPackets)
 	REQUIRE(encoder != nullptr);
 
 	std::vector<uint8_t> pcm = Tone(48000);
-	std::vector<uint8_t> out(kMaxFrameBytes);
+	std::vector<uint8_t> out(encoder->MaxFrameBytes());
 	size_t packetBytes = 0;
 	for (int call = 0; call < 8 && packetBytes == 0; ++call) {
 		size_t written = 0;
@@ -257,7 +260,7 @@ TEST(Ldac_MobileQualityProducesPackets)
 		packetBytes = written;
 	}
 	CHECK(packetBytes > 0);
-	CHECK(packetBytes <= kMaxFrameBytes);
+	CHECK(packetBytes <= encoder->MaxFrameBytes());
 }
 
 TEST(Ldac_EncoderTakesOneFramePerPacket)
@@ -270,13 +273,13 @@ TEST(Ldac_EncoderTakesOneFramePerPacket)
 	CHECK_EQ(format.channels, uint16_t{2});
 	CHECK_EQ(format.bitsPerSample, kBitsPerSample);
 	CHECK_EQ(encoder->SamplesPerFrame(), kSamplesPerFrame);
-	CHECK_EQ(encoder->MaxFrameBytes(), kMaxFrameBytes);
+	CHECK_EQ(encoder->MaxFrameBytes(), kMaxFrameBytes + kMediaHeaderBytes);
 
 	// One transport frame per packet, and a link below LDAC's 2-DH5 MTU carries none, which is
 	// what stops the stream encoder from starting on it.
 	CHECK_EQ(encoder->FramesPerPacket(Ioctl::kMaxFramePayload), size_t{1});
-	CHECK_EQ(encoder->FramesPerPacket(kMinMtuBytes), size_t{1});
-	CHECK_EQ(encoder->FramesPerPacket(kMinMtuBytes - 1), size_t{0});
+	CHECK_EQ(encoder->FramesPerPacket(kMinPayloadBytes), size_t{1});
+	CHECK_EQ(encoder->FramesPerPacket(kMinPayloadBytes - 1), size_t{0});
 }
 
 TEST(Ldac_EncodesTheSamePcmTheSameWay)
@@ -287,8 +290,8 @@ TEST(Ldac_EncodesTheSamePcmTheSameWay)
 	REQUIRE(second != nullptr);
 
 	std::vector<uint8_t> pcm = Tone(48000);
-	std::vector<uint8_t> a(kMaxFrameBytes);
-	std::vector<uint8_t> b(kMaxFrameBytes);
+	std::vector<uint8_t> a(first->MaxFrameBytes());
+	std::vector<uint8_t> b(second->MaxFrameBytes());
 
 	// The encoder fills a whole media packet before returning anything, so the first calls
 	// consume their samples and write nothing.
@@ -302,7 +305,7 @@ TEST(Ldac_EncodesTheSamePcmTheSameWay)
 		// Both encoders are fed the same input, so they return the same bytes.
 		CHECK_EQ(writtenA, writtenB);
 		if (writtenA != 0) {
-			CHECK(writtenA <= kMaxFrameBytes);
+			CHECK(writtenA <= a.size());
 			CHECK(std::memcmp(a.data(), b.data(), writtenA) == 0);
 			packetBytes = writtenA;
 		}
@@ -313,7 +316,7 @@ TEST(Ldac_EncodesTheSamePcmTheSameWay)
 
 	// A buffer smaller than the packet the encoder fills is refused rather than overrun.
 	size_t small = 0;
-	CHECK(FAILED(second->Encode(pcm.data(), b.data(), kMaxFrameBytes - 1, small)));
+	CHECK(FAILED(second->Encode(pcm.data(), b.data(), b.size() - 1, small)));
 }
 
 TEST(Ldac_StreamPacesOneFrameRecords)
@@ -350,7 +353,7 @@ TEST(Ldac_StreamPacesOneFrameRecords)
 	// pre-start PCM was dropped.
 	CHECK_EQ(record.samples % kSamplesPerFrame, uint32_t{0});
 	CHECK(record.payloadLength > 0);
-	CHECK(record.payloadLength <= kMinMtuBytes);
+	CHECK(record.payloadLength <= kMinPayloadBytes);
 	CHECK(record.payloadLength <= Ioctl::kMaxFramePayload);
 	CHECK_EQ(record.flags, Ioctl::kFrameFlagDiscontinuity);
 	REQUIRE(FrameRecord::Read(frames.view, storage, sizeof(storage), record) ==

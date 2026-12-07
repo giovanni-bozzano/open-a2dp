@@ -81,7 +81,7 @@ safety net, not the normal path.
 | AAC-LC | 32, 44.1, 48 kHz | 1 or 2 | 16-bit; 24-in-32 narrowed | RTP + one LATM `AudioMuxElement` |
 | aptX | 44.1, 48 kHz | stereo | 16-bit; 24-in-32 narrowed | RTP + concatenated 4-byte frames |
 | aptX HD | 44.1, 48 kHz | stereo | 24-in-32 | RTP + concatenated 6-byte frames |
-| LDAC | 44.1, 48, 88.2, 96 kHz | stereo | 16-bit or 24-in-32 | RTP + the encoder's frame sequence |
+| LDAC | 44.1, 48, 88.2, 96 kHz | stereo | 16-bit or 24-in-32 | RTP + one-byte frame-count header + the encoder's frames |
 | aptX LL | 44.1, 48 kHz | stereo | 16-bit | RTP + concatenated 4-byte frames |
 
 - **SBC** uses 16 blocks, 8 subbands, joint stereo or loudness by default, with
@@ -102,7 +102,7 @@ safety net, not the normal path.
 - **LDAC** runs stereo only. Each encode call consumes 128 samples per channel;
   the encoder returns a whole media packet after two, three or six calls,
   depending on the quality mode, so a record covers 256 to 768 samples (about
-  5.8 to 17 ms at 44.1 kHz). Its 2-DH5 framing needs a 679-byte media payload,
+  5.8 to 17 ms at 44.1 kHz). Its 2-DH5 framing needs 679 bytes of frames behind the payload header,
   so a link that cannot carry that never selects LDAC. Quality mode is local:
   990, 660 or 330 kbps at 48 kHz, and 909, 606 or 303 at 44.1 kHz.
 
@@ -119,7 +119,8 @@ packet covers. One packet is in flight at a time per stream.
   configuration inline. Records are never fragmented.
 - aptX and aptX HD carry concatenated frames with no codec-specific payload
   header.
-- LDAC carries the encoder's own frame sequence, headers included.
+- LDAC adds a one-byte payload header carrying the frame count in its low four bits,
+  as SBC does, then the encoder's frames. A sink reads the count before the frames.
 - A service record becomes one packet. The driver never packs two records into
   one packet and never splits a record.
 

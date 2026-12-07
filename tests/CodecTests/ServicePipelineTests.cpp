@@ -345,7 +345,8 @@ TEST(ServicePipeline_LdacMobileTimelineIsContiguous)
 	// Six frames is what the mobile fix restores; high quality would produce 256-sample records.
 	for (const Packet& packet : timeline.packets) {
 		CHECK_EQ(packet.samples, uint32_t{768});
-		CHECK_EQ(packet.payloadBytes, uint32_t{660});
+		// The frame-count header, then six 110-byte frames.
+		CHECK_EQ(packet.payloadBytes, static_cast<uint32_t>(Ldac::kMediaHeaderBytes + 660));
 		CHECK_EQ(packet.silence, uint32_t{0});
 	}
 }
