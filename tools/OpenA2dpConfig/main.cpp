@@ -1858,16 +1858,19 @@ void PaintCodecTabs(HWND tab)
 			DrawTextW(dc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 		}
 
-		// The line the table body's top edge continues. The closed tabs end on it; the open tab's
-		// face runs into the table instead, so the line stops at its edges and leaves that gap.
+		// The line the table body's top edge continues. Draw it first, then clear the open tab's
+		// bottom row in its own colour: the one tab that joins the table must have no border
+		// pixel under it, whichever tab it is. The left pixel stays, so its outline does not
+		// break where the pane's border meets it.
 		const int line = client.bottom - 1;
-		RECT left = {client.left, line, openTab.right > openTab.left ? openTab.left : client.right, line + 1};
-		RECT right = {openTab.right, line, client.right, line + 1};
+		RECT border = {client.left, line, client.right, line + 1};
 		SetDCBrushColor(dc, colors.border);
-		FillRect(dc, &left, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-		if (openTab.right > openTab.left && openTab.right < client.right)
+		FillRect(dc, &border, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+		if (openTab.right > openTab.left + 1)
 		{
-			FillRect(dc, &right, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+			RECT gap = {openTab.left + 1, line, openTab.right, line + 1};
+			SetDCBrushColor(dc, colors.background);
+			FillRect(dc, &gap, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 		}
 
 		SelectObject(dc, previousPen);
