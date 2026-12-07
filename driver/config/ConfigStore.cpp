@@ -237,7 +237,9 @@ void LogSettings(_In_ DEVICE_CONTEXT* ctx, const char* action, const wchar_t* pa
 			   "settings %s %ws: codec preference %s (SBC bitpool %u, blocks %u, subbands %u, "
 			   "allocation 0x%02X, AAC bitrate %u, preroll %u ms, SBC frames per packet %u, "
 			   "LDAC quality %u, pause grace %u ms)",
-			   action, path, CodecValueName(preference.codec), preference.sbcBitpool,
+			   action, path,
+			   (preference.flags & Ioctl::kPreferenceForceCodec) != 0 ? CodecValueName(preference.codec) : "auto",
+			   preference.sbcBitpool,
 			   preference.sbcBlocks, preference.sbcSubbands, preference.sbcAllocation,
 			   preference.aacBitrate, preference.prerollMs, preference.sbcFramesPerPacket,
 			   preference.ldacQuality, preference.pauseGraceMs);
