@@ -51,7 +51,23 @@ void OnJackFlapWorkItem(_In_ WDFWORKITEM workItem)
 	// Windows closed the stream it had at the old format, so the pin takes the new default
 	// now and the stream is renegotiated even when no application reopens audio at once
 	// (AudioApplyEndpointFormats commits the pin and asks for the renegotiation).
+	const ULONG listedBefore = ctx->FormatsListed;
+	const ULONG firstBefore = ctx->FirstListedIndex;
 	(void)AudioApplyEndpointFormats(ctx);
+	// The format-change event went out before the unplug, and Windows ended that rebuild when
+	// the endpoint went away. Plugging the jack back in only re-adds the endpoint, so the
+	// engine keeps the paused stream it had and no stream runs at the new format - no START
+	// follows and the A2DP stream stays suspended. Ask it to re-read the formats again now
+	// that the endpoint is back; a list that moved here already did.
+	if (ctx->StreamingPin != nullptr && ctx->FormatsListed == listedBefore &&
+		ctx->FirstListedIndex == firstBefore)
+	{
+		const NTSTATUS notifyStatus = AcxPinNotifyDataFormatChange(ctx->StreamingPin);
+		if (!NT_SUCCESS(notifyStatus))
+		{
+			OA2DP_WARN(ctx, "Audio", "the endpoint format change notification failed 0x%08X", notifyStatus);
+		}
+	}
 }
 } // namespace OpenA2dpDriver::Audio
 
