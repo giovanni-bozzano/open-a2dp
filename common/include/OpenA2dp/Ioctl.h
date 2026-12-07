@@ -385,7 +385,7 @@ struct Status {
 	// is the other half: PCM the encoder service zero-filled because the ring was short. Both are
 	// audible and neither is a trim.
 	uint64_t pcmTrimmedBytes;
-	uint64_t framesTrimmed;
+	uint64_t framesTrimmed; // encoded records dropped to stay near live
 	uint64_t packetsSent;
 	uint64_t framesDropped;
 	uint64_t underruns; // SBC: PCM underrun; AAC: no record available on a tick

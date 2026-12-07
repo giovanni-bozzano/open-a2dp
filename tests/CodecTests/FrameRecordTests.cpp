@@ -172,8 +172,11 @@ TEST(FrameRecord_TrimDropsTheOldestRecords)
 	const uint32_t recordBytes = static_cast<uint32_t>(sizeof(Ioctl::FrameRecordHeader) + sizeof(payload));
 
 	// Six records are 768 samples; keeping 384 drops the oldest three, and the RTP timestamp has
-	// to move past their audio and the skip one of them carried.
-	CHECK_EQ(FrameRecord::Trim(ring.view, 384), static_cast<uint32_t>(3 * 128 + 300));
+	// to move past their audio and the skip one of them carried. The count is records, because
+	// that is what status reports: a trim event is not an audio unit.
+	const FrameRecord::Trimmed trimmed = FrameRecord::Trim(ring.view, 384);
+	CHECK_EQ(trimmed.samples, static_cast<uint32_t>(3 * 128 + 300));
+	CHECK_EQ(trimmed.records, uint32_t{3});
 	CHECK_EQ(readableBefore - ring.view.ReadableBytes(), 3 * recordBytes);
 
 	uint8_t storage[Ioctl::kMaxFrameRecordBytes];
@@ -191,7 +194,9 @@ TEST(FrameRecord_TrimLeavesBacklogThatFits)
 		REQUIRE(FrameRecord::Write(ring.view, payload, sizeof(payload), 128, 0, 0, 0));
 	}
 	const uint32_t readable = ring.view.ReadableBytes();
-	CHECK_EQ(FrameRecord::Trim(ring.view, 384), uint32_t{0});
+	const FrameRecord::Trimmed trimmed = FrameRecord::Trim(ring.view, 384);
+	CHECK_EQ(trimmed.samples, uint32_t{0});
+	CHECK_EQ(trimmed.records, uint32_t{0});
 	CHECK_EQ(ring.view.ReadableBytes(), readable);
 
 	// An empty ring has nothing to trim either.
@@ -199,7 +204,7 @@ TEST(FrameRecord_TrimLeavesBacklogThatFits)
 	FrameRecord::Record record;
 	REQUIRE(FrameRecord::Read(ring.view, storage, sizeof(storage), record) == FrameRecord::ReadResult::Record);
 	REQUIRE(FrameRecord::Read(ring.view, storage, sizeof(storage), record) == FrameRecord::ReadResult::Record);
-	CHECK_EQ(FrameRecord::Trim(ring.view, 384), uint32_t{0});
+	CHECK_EQ(FrameRecord::Trim(ring.view, 384).samples, uint32_t{0});
 }
 
 TEST(FrameRecord_TrimStopsAtCorruptRecord)
@@ -213,7 +218,9 @@ TEST(FrameRecord_TrimStopsAtCorruptRecord)
 
 	// The good record alone is under the limit, but the walk also has to survive the bad header
 	// and give up without consuming anything Read can still report.
-	CHECK_EQ(FrameRecord::Trim(ring.view, 64), uint32_t{0});
+	const FrameRecord::Trimmed trimmed = FrameRecord::Trim(ring.view, 64);
+	CHECK_EQ(trimmed.samples, uint32_t{0});
+	CHECK_EQ(trimmed.records, uint32_t{0});
 	CHECK_EQ(ring.view.ReadableBytes(), readable);
 }
 
@@ -226,7 +233,9 @@ TEST(FrameRecord_TrimToZeroEmptiesTheRing)
 	}
 	// "Keep at most nothing" drops every record the walk validated; the driver never asks for
 	// that, but the boundary must not leave a record the caller did not count on.
-	CHECK_EQ(FrameRecord::Trim(ring.view, 0), static_cast<uint32_t>(4 * 128));
+	const FrameRecord::Trimmed trimmed = FrameRecord::Trim(ring.view, 0);
+	CHECK_EQ(trimmed.samples, static_cast<uint32_t>(4 * 128));
+	CHECK_EQ(trimmed.records, uint32_t{4});
 	CHECK_EQ(ring.view.ReadableBytes(), uint32_t{0});
 }
 

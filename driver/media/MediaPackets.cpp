@@ -217,23 +217,25 @@ static void TrimFrameBacklog(DEVICE_CONTEXT* ctx)
 	{
 		return;
 	}
-	const uint32_t trimmedSamples = FrameRecord::Trim(frames, target);
-	if (trimmedSamples == 0)
+	const FrameRecord::Trimmed trimmed = FrameRecord::Trim(frames, target);
+	if (trimmed.samples == 0)
 	{
 		return;
 	}
 	// The dropped records are timeline the driver will never send, exactly like a skip a record
 	// carries: the RTP timestamp moves past them, and so does the count the pacer measures the
 	// service against, or every later wake would find a unit due that the service already made.
-	ctx->RtpTimestamp += trimmedSamples;
-	ctx->MediaSamplesSent += trimmedSamples;
-	InterlockedIncrement64(&ctx->FramesTrimmed);
+	ctx->RtpTimestamp += trimmed.samples;
+	ctx->MediaSamplesSent += trimmed.samples;
+	// Counted in records, which is what status reports: one trim can drop several, and a count of
+	// trim events would understate the audio lost.
+	InterlockedAdd64(&ctx->FramesTrimmed, static_cast<LONG64>(trimmed.records));
 	const ULONGLONG now = KeQueryInterruptTime();
 	if (now - ctx->FrameTrimLogTime >= UnderrunLogInterval)
 	{
 		ctx->FrameTrimLogTime = now;
 		OA2DP_WARN(ctx, "Media", "dropped %I64u ms of buffered %s to stay live (%I64u records trimmed)",
-			trimmedSamples * 1000 / ctx->ActiveSampleRate, CodecValueName(ctx->ActiveCodec),
+			trimmed.samples * 1000 / ctx->ActiveSampleRate, CodecValueName(ctx->ActiveCodec),
 			static_cast<ULONGLONG>(InterlockedCompareExchange64(&ctx->FramesTrimmed, 0, 0)));
 	}
 }

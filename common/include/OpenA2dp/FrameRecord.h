@@ -115,13 +115,20 @@ inline uint32_t Buffered(RingBufferView& ring) noexcept
 	return total;
 }
 
+// What one trim removed. The samples are the timeline the records stood for - their audio plus
+// any clock skip they carried - and advance the media timestamp, so the sink sees the gap as one
+// jump. The records are the count a status report gives, which a trim event alone cannot: one
+// stall can drop several records at once.
+struct Trimmed {
+	uint32_t samples = 0;
+	uint32_t records = 0;
+};
+
 // Consumer side, for latency: drops the oldest records while more than `limitSamples` are
 // buffered, so a consumer that fell behind (a stalled transport) returns to live audio instead
-// of replaying the backlog at real time. Returns the samples of timeline dropped - the records'
-// audio plus any clock skip they carried; the caller advances its media timestamp by that much
-// so the sink sees the gap as one jump. A malformed record stops the walk and is left for Read
+// of replaying the backlog at real time. A malformed record stops the walk and is left for Read
 // to report.
-inline uint32_t Trim(RingBufferView& ring, uint32_t limitSamples) noexcept
+inline Trimmed Trim(RingBufferView& ring, uint32_t limitSamples) noexcept
 {
 	// Records are walked by header, so no payload is copied and the read position does not move
 	// until the decision is made.
@@ -146,13 +153,13 @@ inline uint32_t Trim(RingBufferView& ring, uint32_t limitSamples) noexcept
 	// A record the read path cannot parse is left untouched for Read to report: trimming around
 	// it would hide the fault and move the read position past it.
 	if (!complete || total <= limitSamples) {
-		return 0;
+		return {};
 	}
 
 	uint32_t dropped = 0;
 	uint32_t skippedBytes = 0;
 	// A dropped record's own clock skip is part of the timeline it stood for.
-	uint32_t timeline = 0;
+	Trimmed trimmed;
 	while (total - dropped > limitSamples) {
 		Ioctl::FrameRecordHeader header{};
 		if (!ring.PeekAt(skippedBytes, &header, sizeof(header))) {
@@ -160,13 +167,14 @@ inline uint32_t Trim(RingBufferView& ring, uint32_t limitSamples) noexcept
 		}
 		skippedBytes += header.size;
 		dropped += header.samples;
-		timeline += header.samples + header.skippedSamples;
+		trimmed.samples += header.samples + header.skippedSamples;
+		++trimmed.records;
 	}
 	if (skippedBytes == 0) {
-		return 0;
+		return {};
 	}
 	ring.Skip(skippedBytes);
-	return timeline;
+	return trimmed;
 }
 
 } // namespace OpenA2dp::FrameRecord
