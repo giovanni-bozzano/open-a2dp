@@ -99,29 +99,35 @@ TEST(Aac_Select_PrefersEndpointChannels)
 
 // The ceiling the media MTU sets, per endpoint rate: one packet has to hold the encoder's
 // largest frame, not its average. At the 895 bytes most sinks grant that is 160 kbps at
-// 44.1 kHz; the largest MTU the driver accepts carries the encoder ceiling at both rates.
+// 44.1 kHz; the largest MTU the driver accepts carries the encoder ceiling at every rate.
 TEST(Aac_LocalCapabilitiesMatchTheMediaMtu)
 {
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 44100), uint32_t{160000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 48000), uint32_t{192000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 32000), uint32_t{128000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, 32000), AacConfig::kMaxBitrate);
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, 44100), AacConfig::kMaxBitrate);
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, 48000), AacConfig::kMaxBitrate);
 	CHECK_EQ(AacConfig::ReadBitrate(AacConfig::kLocalCapabilities), uint32_t{320000});
+	// The largest MTU is sized so no access unit can overflow it.
+	CHECK_EQ(size_t{Ioctl::kMaxFramePayload}, AacConfig::kLargestPayload);
 }
 
 TEST(Aac_MaxBitrateForMtu)
 {
-	// One 895-byte media packet carries 883 payload bytes, which has to cover the average
-	// frame plus the encoder's CBR overshoot; a larger packet takes 320 kbps at both rates.
+	// One 895-byte media packet carries 883 payload bytes, which has to hold the encoder's
+	// largest frame at that bitrate; a larger packet takes 320 kbps at both rates.
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(883, 44100), uint32_t{160000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(883, 48000), uint32_t{192000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(1488, 44100), uint32_t{320000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(1488, 48000), uint32_t{320000});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(750, 44100), uint32_t{128000});
-	CHECK_EQ(AacConfig::MaxBitrateForMtu(700, 44100), uint32_t{96000});
-	CHECK_EQ(AacConfig::MaxBitrateForMtu(600, 44100), uint32_t{0});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(600, 44100), uint32_t{96000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(500, 44100), uint32_t{0});
 	CHECK_EQ(AacConfig::MaxBitrateForMtu(64, 44100), uint32_t{0});
+	// 160 kbps is one the encoder refuses at 32 kHz, so the step below it is chosen even when
+	// 160 kbps would fit the packet.
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(1100, 32000), uint32_t{128000});
 }
 
 TEST(Aac_Select_HonoursMtuBitrateLimit)
@@ -339,65 +345,70 @@ TEST(Aac_MediaFoundation_EncodeSine)
 	CHECK_EQ(encoder->FramesPerPacket(895 - 12), size_t{1});
 }
 
-// The highest bitrate each endpoint rate is given has to fit one media packet without
-// fragmentation, which is what the selector and the advertised ceiling promise: at the 883-byte
-// payload most sinks grant, and at the largest one the driver accepts.
-TEST(Aac_MediaFoundation_EncodedFramesFitMediaPayload)
+// Every bitrate the selector may pick has to fit the packet it was picked for, which only holds
+// while the encoder stays within AacConfig::kWorstPayload. Each supported pair is driven with
+// the signals that produced those figures: loud noise after silence, the onset that spends the
+// bits the encoder banked while it was quiet. A tone never shows it.
+TEST(Aac_MediaFoundation_FramesStayWithinTheMeasuredWorst)
 {
 	AacCodec codec;
-	for (const size_t limit : {size_t{883}, size_t{Ioctl::kMaxFramePayload}})
 	for (const uint32_t sampleRate : {32000u, 44100u, 48000u}) {
-		Params p;
-		p.sampleRate = sampleRate;
-		p.channels = 2;
-		p.bitrate = AacConfig::MaxBitrateForMtu(limit, sampleRate);
-		A2dpCodecConfig cfg;
-		cfg.codec = CodecType::Aac;
-		WriteIe(p, cfg.ie);
-		cfg.ieLength = kIeLength;
-
-		std::unique_ptr<IA2dpEncoder> encoder;
-		const HRESULT hr = codec.CreateEncoder(cfg, encoder);
-		if (FAILED(hr)) {
-			std::printf("    Media Foundation AAC encoder unavailable (hr=0x%08lX)\n",
-						static_cast<unsigned long>(hr));
-		}
-		REQUIRE(SUCCEEDED(hr));
-
-		std::vector<int16_t> pcm(1024 * 2);
-		std::vector<uint8_t> au(encoder->MaxFrameBytes() * 2);
-		std::vector<uint8_t> payload(2048);
-		size_t produced = 0;
-		size_t maxPayload = 0;
-		size_t n = 0;
-		uint32_t noise = 1u;
-		for (size_t f = 0; f < 1000; ++f) {
-			for (size_t i = 0; i < 1024; ++i, ++n) {
-				// Full-scale noise in 50 ms bursts, not a quiet tone: the encoder saves its bit
-				// reservoir in the gaps and spends it on each burst, and that is what makes a CBR
-				// frame far larger than the average. A tone never shows it.
-				const bool on = ((n / (sampleRate / 20)) & 1) != 0;
-				noise = noise * 1664525u + 1013904223u;
-				const int16_t left = static_cast<int16_t>(static_cast<int32_t>(noise >> 16) - 32768);
-				noise = noise * 1664525u + 1013904223u;
-				const int16_t right = static_cast<int16_t>(static_cast<int32_t>(noise >> 16) - 32768);
-				pcm[i * 2] = on ? left : int16_t{0};
-				pcm[i * 2 + 1] = on ? right : int16_t{0};
+		for (const uint32_t bitrate : AacConfig::kSupportedBitrates) {
+			const size_t worst = AacConfig::WorstPayload(sampleRate, bitrate);
+			if (worst == 0) {
+				continue; // a pair the encoder refuses
 			}
-			size_t written = 0;
-			REQUIRE(SUCCEEDED(encoder->Encode(reinterpret_cast<const uint8_t*>(pcm.data()), au.data(), au.size(), written)));
-			if (written == 0) {
-				continue;
+			size_t maxPayload = 0;
+			for (int signal = 0; signal < 2; ++signal) {
+				Params p;
+				p.sampleRate = sampleRate;
+				p.channels = 2;
+				p.bitrate = bitrate;
+				A2dpCodecConfig cfg;
+				cfg.codec = CodecType::Aac;
+				WriteIe(p, cfg.ie);
+				cfg.ieLength = kIeLength;
+				std::unique_ptr<IA2dpEncoder> encoder;
+				const HRESULT hr = codec.CreateEncoder(cfg, encoder);
+				if (FAILED(hr)) {
+					std::printf("    %u bps @ %u Hz refused (hr=0x%08lX)\n", bitrate, sampleRate,
+								static_cast<unsigned long>(hr));
+				}
+				REQUIRE(SUCCEEDED(hr));
+
+				std::vector<int16_t> pcm(1024 * 2);
+				std::vector<uint8_t> au(encoder->MaxFrameBytes());
+				std::vector<uint8_t> payload(au.size() + Latm::MaxOverhead(au.size()));
+				uint32_t noise = 7u + static_cast<uint32_t>(signal);
+				size_t n = 0;
+				for (size_t f = 0; f < 1500; ++f) {
+					for (size_t i = 0; i < 1024; ++i, ++n) {
+						const size_t ms = n * 1000 / sampleRate;
+						// 400 ms of noise every 2 s, or noise alternating loud and near-silent
+						// every 100 ms: the two shapes that drove each pair to its largest frame.
+						const bool loud = signal == 0 ? ms % 2000 < 400 : (ms / 100) % 2 == 1;
+						const double level = loud ? 1.0 : signal == 0 ? 0.0 : 0.001;
+						noise = noise * 1664525u + 1013904223u;
+						pcm[i * 2] = static_cast<int16_t>((static_cast<int32_t>(noise >> 16) - 32768) * level);
+						noise = noise * 1664525u + 1013904223u;
+						pcm[i * 2 + 1] = static_cast<int16_t>((static_cast<int32_t>(noise >> 16) - 32768) * level);
+					}
+					size_t written = 0;
+					REQUIRE(SUCCEEDED(encoder->Encode(reinterpret_cast<const uint8_t*>(pcm.data()), au.data(),
+													  au.size(), written)));
+					if (written == 0) {
+						continue;
+					}
+					const size_t sizes[1] = {written};
+					const size_t len =
+						encoder->BuildMediaPayload(au.data(), sizes, 1, payload.data(), payload.size());
+					REQUIRE(len != 0);
+					maxPayload = std::max(maxPayload, len);
+				}
 			}
-			const size_t sizes[1] = {written};
-			const size_t len = encoder->BuildMediaPayload(au.data(), sizes, 1, payload.data(), payload.size());
-			REQUIRE(len != 0);
-			maxPayload = std::max(maxPayload, len);
-			++produced;
+			std::printf("    %u bps @ %u Hz: largest payload %zu bytes (table %zu)\n", bitrate, sampleRate,
+						maxPayload, worst);
+			CHECK(maxPayload <= worst + AacConfig::kPayloadMargin);
 		}
-		std::printf("    %u bps @ %u Hz: %zu AUs, max media payload %zu bytes\n", p.bitrate, sampleRate,
-					produced, maxPayload);
-		CHECK(produced > 900);
-		CHECK(maxPayload <= limit);
 	}
 }

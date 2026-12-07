@@ -94,7 +94,7 @@ TEST(StatusReport_FormatsTheSession)
 	// which codec actually runs.
 	CHECK(Contains(report, "AAC, 48000 Hz, 2 ch, 256000 bps"));
 	// MTU minus the RTP header, which is the payload a packet can carry.
-	CHECK(Contains(report, "672 B granted by the sink (up to 1300 accepted), 660 B payload; AAC up to 352000 bps"));
+	CHECK(Contains(report, "672 B granted by the sink (up to 1562 accepted), 660 B payload; AAC up to 352000 bps"));
 	CHECK(Contains(report, "44100 Hz, 48000 Hz, stereo (SBC, AAC)"));
 	CHECK(Contains(report, "force AAC"));
 	CHECK(Contains(report, "endpoint format automatic (every sink format)"));

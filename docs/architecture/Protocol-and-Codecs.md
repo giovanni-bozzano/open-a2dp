@@ -125,9 +125,16 @@ packet covers. One packet is in flight at a time per stream.
 
 ## Media MTU
 
-The driver accepts a media MTU of up to 1300 bytes, where AAC reaches 320 kbps at
-both rates with room for the encoder's largest frames; a larger MTU would only
-lengthen SBC packets. The configuration is negotiated before the media channel
+The driver accepts a media MTU of up to 1562 bytes: the largest AAC access unit the
+standard allows, with its LATM and RTP headers, so at that MTU no frame is too
+large and AAC runs at 320 kbps at every rate; a larger MTU would only lengthen SBC
+packets. Below it, the AAC bitrate is the highest whose largest frame fits one
+packet. The Media Foundation encoder banks bits in quiet passages and spends them on
+the next loud onset, so that frame is 230 to 500 bytes over the average; the
+measured worst per rate and bitrate is `AacConfig::kWorstPayload`, and at the 895
+bytes most sinks grant it allows 160 kbps at 44.1 kHz and 192 kbps at 48 kHz.
+
+The configuration is negotiated before the media channel
 exists, so it assumes the 895 bytes most sinks grant. When the channel reports
 another MTU, an AAC stream is reconfigured once per connection at the bitrate that
 MTU carries, up or down, while it is still `Open` and before `START`. A second

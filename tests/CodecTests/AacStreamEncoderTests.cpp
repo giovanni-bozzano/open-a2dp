@@ -238,8 +238,8 @@ TEST(AacStream_RealEncoderStartsAndProducesRecords)
 	std::unique_ptr<IA2dpEncoder> encoder;
 	REQUIRE(SUCCEEDED(codec.CreateEncoder(codecConfig, encoder)));
 	// The regression this test covers: the real stereo encoder declares the
-	// ISO 14496-3 worst-case capacity, larger than one media payload.
-	CHECK(encoder->MaxFrameBytes() > Ioctl::kMaxFramePayload);
+	// ISO 14496-3 worst-case capacity, larger than the payload most sinks grant.
+	CHECK(encoder->MaxFrameBytes() > Ioctl::kMediaAssumedMtu - Rtp::kHeaderSize);
 
 	AacStreamParams params;
 	params.sampleRate = config.sampleRate;
@@ -261,10 +261,11 @@ TEST(AacStream_OversizeFrameIsDroppedAsASkip)
 	TestRing pcm(64 * 1024);
 	TestRing frames(64 * 1024);
 
-	// A transient can make one CBR frame larger than a media packet. Only that frame is lost:
-	// the stream goes on, and the next record skips the block it stood for.
+	// A frame larger than the media payload is lost alone: the stream goes on, and the next
+	// record skips the block it stood for. A real AAC frame cannot outgrow the largest payload,
+	// so the fake declares a capacity beyond it.
 	auto encoder = MakeEncoder();
-	encoder->maxFrameBytes = 768 * 2;
+	encoder->maxFrameBytes = Ioctl::kMaxFramePayload + 1;
 	encoder->frameBytes = Ioctl::kMaxFramePayload + 1;
 	encoder->latmOverhead = 0;
 	FakeEncoder* const fake = encoder.get();

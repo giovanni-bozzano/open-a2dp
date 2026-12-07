@@ -713,7 +713,7 @@ constexpr RowTip kRowTips[] = {
 	 L"The largest media packet the headset accepts on this connection, and the AAC bitrate "
 	 L"one packet can carry.\n\n"
 	 L"MTU means maximum transmission unit. The headset grants it when the audio channel "
-	 L"opens; this driver accepts up to 1300 bytes, enough for AAC at 320 kbps. Most headsets "
+	 L"opens; this driver accepts up to 1562 bytes, where any AAC frame fits. Most headsets "
 	 L"grant 895, which carries AAC at 160 kbps at 44.1 kHz and 192 kbps at 48 kHz. Before the "
 	 L"channel opens, a stream is set up for 895 and corrected once the real size is known. "
 	 L"The headset sets this, not the codec setting: if AAC sounds worse than expected, "

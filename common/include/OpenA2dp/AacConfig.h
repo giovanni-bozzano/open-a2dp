@@ -25,26 +25,52 @@ constexpr uint32_t kMaxBitrate = kSupportedBitrates[kSupportedBitrateCount - 1];
 
 constexpr uint32_t kSamplesPerFrame = 1024;
 
-// Bytes a media payload needs beyond the average frame: the LATM header and the overshoot
-// of individual CBR frames. The Media Foundation encoder spends its bit reservoir on
-// transients, so on noise bursts and sweeps its largest LATM payload is the average frame
-// plus 240 to 347 bytes at every rate and bitrate; a quiet tone stays within a few bytes and
-// hides it. 360 covers the worst measured. Without fragmentation an access unit has to fit
-// one RTP packet, and the service drops one that does not.
-constexpr size_t kMediaHeadroom = 360;
+// The largest LATM payload the Media Foundation encoder produced at each rate and bitrate, in
+// the order of kSupportedBitrates; 0 where the encoder refuses the pair. The encoder banks bits
+// in quiet passages and spends them on the next loud onset, so its largest frame is far over the
+// average and the overshoot grows with the bitrate: from about 230 bytes at 96 kbps to over 500.
+// Each entry is the worst of several seeds of full-scale noise bursts after silence, which is
+// what drives a frame to its largest; a tone never shows it, and one run alone can read tens of
+// bytes low. The encoder test checks every entry still holds.
+constexpr uint16_t kWorstPayload[3][kSupportedBitrateCount] = {
+	{679, 825, 0, 1244, 1427, 1534},  // 32 kHz
+	{511, 629, 790, 951, 1255, 1395}, // 44.1 kHz
+	{461, 582, 696, 866, 1138, 1281}, // 48 kHz
+};
+// Room on top of a measured worst for content the measurement did not hit. A frame that still
+// does not fit one packet is dropped as a skip rather than ending the stream.
+constexpr size_t kPayloadMargin = 16;
+// No access unit exceeds the ISO 14496-3 bound of 768 bytes a channel, which with its LATM header
+// is the largest payload any bitrate can need.
+constexpr size_t kLargestPayload = 2 * 768 + 14;
 
-// Highest supported bitrate whose average frame plus kMediaHeadroom fits payloadBytes,
-// which excludes the RTP header. 0 when even the lowest bitrate does not fit.
-constexpr uint32_t MaxBitrateForMtu(size_t payloadBytes, uint32_t sampleRate) noexcept
+// The measured worst LATM payload at this rate and bitrate, 0 when the encoder refuses the pair
+// or the rate is not one it takes.
+constexpr size_t WorstPayload(uint32_t sampleRate, uint32_t bitrate) noexcept
 {
-	if (sampleRate == 0) {
+	const int row = sampleRate == 32000 ? 0 : sampleRate == 44100 ? 1 : sampleRate == 48000 ? 2 : -1;
+	if (row < 0) {
 		return 0;
 	}
+	for (size_t i = 0; i < kSupportedBitrateCount; ++i) {
+		if (kSupportedBitrates[i] == bitrate) {
+			return kWorstPayload[row][i];
+		}
+	}
+	return 0;
+}
+
+// Highest supported bitrate whose largest frame, with kPayloadMargin, fits payloadBytes, which
+// excludes the RTP header: without fragmentation an access unit has to fit one RTP packet. A
+// payload of kLargestPayload fits every frame, so the margin never asks for more. 0 when even
+// the lowest bitrate does not fit.
+constexpr uint32_t MaxBitrateForMtu(size_t payloadBytes, uint32_t sampleRate) noexcept
+{
 	for (size_t i = kSupportedBitrateCount; i-- > 0;) {
-		const uint32_t bitrate = kSupportedBitrates[i];
-		const size_t average = static_cast<size_t>(bitrate) / 8 * kSamplesPerFrame / sampleRate;
-		if (average + kMediaHeadroom <= payloadBytes) {
-			return bitrate;
+		const size_t worst = WorstPayload(sampleRate, kSupportedBitrates[i]);
+		const size_t needed = worst + kPayloadMargin < kLargestPayload ? worst + kPayloadMargin : kLargestPayload;
+		if (worst != 0 && needed <= payloadBytes) {
+			return kSupportedBitrates[i];
 		}
 	}
 	return 0;

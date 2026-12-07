@@ -38,12 +38,12 @@ constexpr GUID kControlArrivalInterface = {
 	0x9f710239, 0x3d1c, 0x472d, {0xac, 0xd1, 0x25, 0x9c, 0x64, 0xb0, 0x9b, 0x69}};
 
 // The largest A2DP media channel MTU (L2CAP out MTU) the driver accepts, and the largest
-// AAC/LATM payload that fits in one RTP packet at it. 1300 is where every codec here reaches its
-// ceiling: AAC at 320 kbps and 44.1 kHz averages 928 bytes a frame and needs the encoder's
-// overshoot headroom on top (AacConfig::kMediaHeadroom); a larger MTU would only make SBC packets
-// longer. A sink that grants less is used at what it grants. driver/Driver.h derives its
-// MediaMaxMtu from this value, so the two sides agree.
-constexpr uint32_t kMediaMaxMtu = 1300;
+// AAC/LATM payload that fits in one RTP packet at it: the ISO 14496-3 bound for a stereo AAC
+// access unit (768 bytes a channel), its LATM header (14 bytes at that size) and the RTP header.
+// At this MTU no frame the encoder can produce is too large, so AAC runs at 320 kbps at every
+// rate; a larger MTU would only make SBC packets longer. A sink that grants less is used at what
+// it grants. driver/Driver.h derives its MediaMaxMtu from this value, so the two sides agree.
+constexpr uint32_t kMediaMaxMtu = 2 * 768 + 14 + 12;
 // The media MTU a configuration is chosen for until the channel reports its own: AVDTP picks the
 // codec configuration before the media channel opens, and most sinks grant 895 bytes.
 constexpr uint32_t kMediaAssumedMtu = 895;
