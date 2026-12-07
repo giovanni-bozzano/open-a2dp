@@ -111,6 +111,9 @@ uint32_t SbcPacketSamples(DEVICE_CONTEXT* ctx);
 // pacer never asks for a packet the producer has not had the interval to fill. Caller holds
 // MediaLock, and must call it before the service is told the stream started.
 void ApplyLeadFloor(DEVICE_CONTEXT* ctx, uint32_t unitSamples);
+// Puts the pacing lead back to the stored preference, so only this stream's own floor can raise
+// it. Caller must not hold MediaLock.
+void ResetLeadToStored(DEVICE_CONTEXT* ctx);
 void OnMediaWorkItem(_In_ WDFWORKITEM workItem);
 void StartAac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength);
 void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t codecValue);

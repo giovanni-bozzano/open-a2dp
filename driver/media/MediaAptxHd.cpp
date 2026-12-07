@@ -35,6 +35,7 @@ void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 		return;
 	}
 
+	ResetLeadToStored(ctx);
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->ActiveCodec = Ioctl::kCodecAptxHd;
 	ctx->MediaBusySince = 0;

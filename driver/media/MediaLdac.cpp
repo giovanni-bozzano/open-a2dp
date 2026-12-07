@@ -44,6 +44,7 @@ void StartLdac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 		KeReleaseSpinLock(&ctx->PreferenceLock, irql);
 	}
 
+	ResetLeadToStored(ctx);
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->ActiveCodec = Ioctl::kCodecLdac;
 	ctx->MediaBusySince = 0;

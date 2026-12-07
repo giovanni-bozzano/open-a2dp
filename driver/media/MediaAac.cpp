@@ -48,6 +48,7 @@ void StartAac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 		return;
 	}
 
+	ResetLeadToStored(ctx);
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->ActiveCodec = Ioctl::kCodecAac;
 	ctx->MediaBusySince = 0;
