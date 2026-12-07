@@ -26,10 +26,12 @@ constexpr uint32_t kMaxBitrate = kSupportedBitrates[kSupportedBitrateCount - 1];
 constexpr uint32_t kSamplesPerFrame = 1024;
 
 // Bytes a media payload needs beyond the average frame: the LATM header and the overshoot
-// of individual CBR frames. Measured on the Media Foundation encoder, the largest access
-// unit is the average frame plus about eleven bytes at every rate and bitrate, so sixteen
-// leaves a small margin. Without fragmentation an access unit has to fit one RTP packet.
-constexpr size_t kMediaHeadroom = 16;
+// of individual CBR frames. The Media Foundation encoder spends its bit reservoir on
+// transients, so on noise bursts and sweeps its largest LATM payload is the average frame
+// plus 240 to 347 bytes at every rate and bitrate; a quiet tone stays within a few bytes and
+// hides it. 360 covers the worst measured. Without fragmentation an access unit has to fit
+// one RTP packet.
+constexpr size_t kMediaHeadroom = 360;
 
 // Highest supported bitrate whose average frame plus kMediaHeadroom fits payloadBytes,
 // which excludes the RTP header. 0 when even the lowest bitrate does not fit.
@@ -142,8 +144,8 @@ constexpr bool ParseConfiguredIe(const uint8_t* ie, size_t len, Params& out) noe
 
 // Everything the driver can play: MPEG-2/4 LC, 32/44.1/48 kHz, mono/stereo, CBR up to the
 // encoder ceiling. Which bitrate a stream actually gets is decided per session by Select with
-// the sink capabilities and the media MTU: 256 kbps at 44.1 kHz and 320 kbps at 48 kHz for
-// the 895-byte MTU (883 payload bytes, one access unit per packet), and 192 kbps at 32 kHz.
+// the sink capabilities and the media MTU: 160 kbps at 44.1 kHz, 192 kbps at 48 kHz and
+// 128 kbps at 32 kHz for the 895-byte MTU (883 payload bytes, one access unit per packet).
 constexpr uint16_t kLocalRateMask = SampleRateMask(32000) | SampleRateMask(44100) | SampleRateMask(48000);
 
 constexpr uint8_t kLocalCapabilities[kIeLength] = {

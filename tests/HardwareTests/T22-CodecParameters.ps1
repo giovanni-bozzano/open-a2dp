@@ -36,16 +36,13 @@ Start-HwTest -Id 'T22' -Title 'SBC bitpool and frame parameters, AAC bitrate' -L
             Assert-CtlOk (Invoke-Ctl 'codec' 'aac' '--bitrate' '128000') 'setting the AAC bitrate' | Out-Null
             $status = Wait-Status -TimeoutSec 30 -Describe 'the AAC bitrate to become 128000' -Where { param($s) $s.Bitrate -and ($s.Bitrate -le 128000) }
             Assert-True ($status.Bitrate -gt 0) 'status reports no AAC bitrate after the RECONFIGURE'
-            Assert-Match $status.MtuText 'AAC up to (256000|320000) bps' 'the media MTU line does not report the bitrate ceiling'
+            Assert-Match $status.MtuText 'AAC up to (160000|192000) bps' 'the media MTU line does not report the bitrate ceiling'
 
-            if ($status.Rate -eq 48000) {
-                Assert-CtlOk (Invoke-Ctl 'codec' 'aac' '--bitrate' '320000') 'setting 320 kbps at 48 kHz' | Out-Null
-                Start-Sleep -Seconds 3
-                $fits = @(Get-NewLog | Where-Object { $_ -match 'does not fit the media MTU' })
-                Assert-True ($fits.Count -eq 0) 'a 320 kbps 48 kHz stream was refused by the MTU'
-            } else {
-                Write-Note "the stream runs at $($status.Rate) Hz, so the 48 kHz ceiling case does not apply here"
-            }
+            Assert-CtlOk (Invoke-Ctl 'codec' 'aac' '--bitrate' '320000') 'asking for 320 kbps' | Out-Null
+            $ceiling = if ($status.Rate -eq 48000) { 192000 } else { 160000 }
+            Wait-Status -TimeoutSec 30 -Describe "the AAC bitrate to settle on the $ceiling ceiling" -Where { param($s) $s.Bitrate -eq $ceiling } | Out-Null
+            $fits = @(Get-NewLog | Where-Object { $_ -match 'does not fit the media MTU' })
+            Assert-True ($fits.Count -eq 0) 'the 320 kbps request was not capped before it reached the MTU'
         } else {
             Write-Note 'AAC is not offered with an encoder here, so the AAC bitrate cases were not run'
         }
