@@ -113,6 +113,15 @@ bool AptxHdStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferVi
 		return true;
 	}
 
+	// PCM the driver trimmed is timeline this stream moves past, exactly like a stall's skip: the
+	// next record carries it, and the clock no longer counts on audio that is gone.
+	if (leadKnown_) {
+		const uint32_t trimmed = pcmTrim_.TakeTrimmedFrames(pcm, sampleBytes_);
+		producedSamples_ += trimmed;
+		pendingSkip_ += trimmed;
+	} else {
+		pcmTrim_.Sync(pcm);
+	}
 	const uint64_t target = TargetSamples(nowUs);
 	const uint64_t due = target > producedSamples_ ? target - producedSamples_ : 0;
 	const uint64_t buffered = pcm.ReadableBytes() / sampleBytes_;
@@ -152,6 +161,7 @@ bool AptxHdStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& fram
 	leadSilence_ -= lead;
 	const uint32_t available = pcm.ReadUpTo(spanStart + static_cast<size_t>(lead) * sampleBytes_,
 											 (spanSamples_ - lead) * sampleBytes_, sampleBytes_);
+	pcmTrim_.NoteRead(available);
 
 	const uint32_t readSamples = available / sampleBytes_;
 	stats_.pcmBytes += available;

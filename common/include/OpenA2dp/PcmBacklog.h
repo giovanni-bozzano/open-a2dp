@@ -56,4 +56,32 @@ inline uint32_t Trim(RingBufferView& ring, uint32_t limitBytes, uint32_t frameBy
 	return ring.Discard(trim);
 }
 
+// The audio the producer trimmed from under one consumer. The ring's tail moves for reads and
+// discards alike, so whatever moved it past this consumer's own reads was trimmed. A consumer
+// paced by a clock has to skip its clock by that much: the trim dropped audio the clock had
+// already counted on, and left alone the clock stays ahead of the ring by it, so a later unit is
+// padded with the same amount of silence - a second gap for the one backlog the trim paid for.
+class TrimWatch {
+public:
+	// Starts counting from the ring as it is now.
+	void Sync(const RingBufferView& ring) noexcept { tail_ = ring.Consumed(); }
+
+	// Called with every byte count this consumer read.
+	void NoteRead(uint32_t bytes) noexcept { tail_ += bytes; }
+
+	// Whole frames trimmed since the previous call.
+	uint32_t TakeTrimmedFrames(const RingBufferView& ring, uint32_t frameBytes) noexcept
+	{
+		if (frameBytes == 0) {
+			return 0;
+		}
+		const uint32_t frames = (ring.Consumed() - tail_) / frameBytes;
+		tail_ += frames * frameBytes;
+		return frames;
+	}
+
+private:
+	uint32_t tail_ = 0;
+};
+
 } // namespace OpenA2dp::PcmBacklog

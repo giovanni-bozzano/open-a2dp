@@ -125,6 +125,15 @@ bool AptxStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferView
 		return true;
 	}
 
+	// PCM the driver trimmed is timeline this stream moves past, exactly like a stall's skip: the
+	// next record carries it, and the clock no longer counts on audio that is gone.
+	if (leadKnown_) {
+		const uint32_t trimmed = pcmTrim_.TakeTrimmedFrames(pcm, ringSampleBytes_);
+		producedSamples_ += trimmed;
+		pendingSkip_ += trimmed;
+	} else {
+		pcmTrim_.Sync(pcm);
+	}
 	const uint64_t target = TargetSamples(nowUs);
 	const uint64_t due = target > producedSamples_ ? target - producedSamples_ : 0;
 	const uint64_t buffered = pcm.ReadableBytes() / ringSampleBytes_;
@@ -164,6 +173,7 @@ bool AptxStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& frames
 	leadSilence_ -= lead;
 	const uint32_t available = pcm.ReadUpTo(spanStart + static_cast<size_t>(lead) * ringSampleBytes_,
 											 (spanSamples_ - lead) * ringSampleBytes_, ringSampleBytes_);
+	pcmTrim_.NoteRead(available);
 
 	const uint32_t readSamples = available / ringSampleBytes_;
 	stats_.pcmBytes += available;

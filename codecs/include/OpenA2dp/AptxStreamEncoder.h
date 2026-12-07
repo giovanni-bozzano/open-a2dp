@@ -18,6 +18,7 @@
 #include <OpenA2dp/Aptx.h>
 #include <OpenA2dp/IA2dpCodec.h>
 #include <OpenA2dp/Ioctl.h>
+#include <OpenA2dp/PcmBacklog.h>
 #include <OpenA2dp/RingBuffer.h>
 
 #include <memory>
@@ -96,6 +97,7 @@ private:
 	bool leadKnown_ = false;
 	// Clock skipped at a (re)start that the next record carries for the RTP timestamp.
 	uint32_t pendingSkip_ = 0;
+	PcmBacklog::TrimWatch pcmTrim_;
 	bool active_ = false;
 	bool discontinuity_ = false;
 

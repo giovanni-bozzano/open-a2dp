@@ -131,6 +131,12 @@ static bool SendSbcPacket(DEVICE_CONTEXT* ctx, bool tick)
 
 void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
 {
+	// PCM the copy trimmed is timeline the stream moves past: left on the clock it would be owed
+	// again, and a later packet would pad it back as silence after the trim already cost a gap.
+	const RingBufferView ring(ctx->PcmRingHeader, ctx->PcmRingData);
+	const uint32_t trimmed = ctx->SbcPcmTrim.TakeTrimmedFrames(ring, ctx->PinBytesPerFrame);
+	ctx->MediaSamplesSent += trimmed;
+	ctx->RtpTimestamp += trimmed;
 	for (ULONG i = 0; i < MediaSendSlots && SendSbcPacket(ctx, tick); ++i)
 	{
 	}

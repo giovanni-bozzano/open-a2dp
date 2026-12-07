@@ -65,6 +65,10 @@ public:
 
 	uint32_t WritableBytes() const noexcept { return Capacity() - ReadableBytes(); }
 
+	// Total bytes read or discarded, wrapping at 2^32. A consumer that counts its own reads learns
+	// from the difference what the producer discarded (PcmBacklog::TrimWatch).
+	uint32_t Consumed() const noexcept { return static_cast<uint32_t>(ReadAcquire(&header_->tail)); }
+
 	// Producer side. Writes all bytes or nothing.
 	bool Write(const void* src, uint32_t len) noexcept
 	{

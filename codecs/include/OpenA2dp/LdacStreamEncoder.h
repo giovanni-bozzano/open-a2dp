@@ -17,6 +17,7 @@
 
 #include <OpenA2dp/IA2dpCodec.h>
 #include <OpenA2dp/Ioctl.h>
+#include <OpenA2dp/PcmBacklog.h>
 #include <OpenA2dp/Ldac.h>
 #include <OpenA2dp/RingBuffer.h>
 
@@ -95,6 +96,7 @@ private:
 	bool leadKnown_ = false;
 	// Clock skipped at a (re)start that the next record carries for the RTP timestamp.
 	uint32_t pendingSkip_ = 0;
+	PcmBacklog::TrimWatch pcmTrim_;
 	// Samples encoded since the last record was written: the encoder holds them until a packet
 	// is full, and the record that follows covers them all.
 	uint32_t pendingSamples_ = 0;

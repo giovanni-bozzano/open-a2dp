@@ -414,3 +414,55 @@ TEST(ServicePipeline_AacStallSkipsTheGap)
 	CHECK_EQ(timeline.packets[beforeStall + 1].skipped, uint32_t{0});
 	CHECK(timeline.packets[beforeStall + 2].skipped > 0);
 }
+
+// A hold-off too short for the restart, and a trim of the PCM ring: the copy drops audio the
+// service's clock still counted on. The service has to skip that audio on its clock,
+// as the trim's own gap; otherwise the clock runs ahead of the ring by it and a later record pads
+// it back as silence - a second gap for the one backlog.
+TEST(ServicePipeline_AptxTrimSkipsTheClock)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+	constexpr uint32_t kRate = 44100;
+	constexpr uint32_t kFrameBytes = 2 * sizeof(int16_t);
+	const uint32_t tickSamples = kRate / 100;
+	const uint32_t preroll = kRate * Ioctl::EffectivePrerollMs(0) / 1000;
+
+	AptxStreamParams params;
+	params.sampleRate = kRate;
+	params.recordMs = Aptx::RecordMs(kRate);
+	AptxStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxEncoder(), params, 0));
+
+	Timeline timeline;
+	FeedPcm(pcm, preroll + 2 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 1; tick <= 30; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	const uint64_t skippedBefore = timeline.skipped;
+
+	// 60 ms without a service wake, then the copy trims 30 ms of the oldest audio.
+	for (uint32_t tick = 31; tick <= 36; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+	}
+	const uint32_t trimBytes = kRate * 30 / 1000 * kFrameBytes;
+	REQUIRE(pcm.view.ReadableBytes() > trimBytes);
+	const uint32_t trimmed = pcm.view.Discard(trimBytes) / kFrameBytes;
+	REQUIRE(trimmed == kRate * 30 / 1000);
+
+	for (uint32_t tick = 37; tick <= 100; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
+	CHECK_EQ(timeline.skipped - skippedBefore, static_cast<uint64_t>(trimmed));
+	CHECK_EQ(timeline.silence, uint64_t{0});
+	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
+}

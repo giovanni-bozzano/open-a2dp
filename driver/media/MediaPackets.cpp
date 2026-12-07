@@ -159,6 +159,7 @@ ULONG BuildSbcPacket(DEVICE_CONTEXT* ctx, uint32_t dueSamples, uint32_t& samples
 			// AudioReadPcm returns frames, which is the same unit as SamplesPerFrame: both count
 			// one sample per channel. The shortfall is already samples, so it is added as read.
 			const ULONG read = AudioReadPcm(ctx, ctx->PcmBuffer, spf);
+			ctx->SbcPcmTrim.NoteRead(read * ctx->PinBytesPerFrame);
 			if (read < spf)
 			{
 				silentSamples += spf - read;

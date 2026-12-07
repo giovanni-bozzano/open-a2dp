@@ -21,6 +21,7 @@
 #include <OpenA2dp/AvdtpSource.h>
 #include <OpenA2dp/Ioctl.h>
 #include <OpenA2dp/Ldac.h>
+#include <OpenA2dp/PcmBacklog.h>
 #include <OpenA2dp/RingBuffer.h>
 #include <OpenA2dp/Rtp.h>
 #include <OpenA2dp/SbcFixed.h>
@@ -687,6 +688,8 @@ struct DEVICE_CONTEXT
 	// SBC frames of silence still owed in front of the stream's audio when it (re)starts its lead
 	// (LatencyBudget::RestartAt).
 	ULONG SbcLeadSilenceFrames;
+	// What the copy trimmed from under the SBC pacer, which moves its clock past it. MediaLock.
+	OpenA2dp::PcmBacklog::TrimWatch SbcPcmTrim;
 	UCHAR FrameRecord[OpenA2dp::Ioctl::kMaxFrameRecordBytes];
 
 	WDFREQUEST ReadRequest;

@@ -138,6 +138,7 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 		const uint64_t lead = static_cast<uint64_t>(params.sampleRate) * ctx->PacingLeadMs / 1000;
 		const LatencyBudget::Restart restart = LatencyBudget::RestartAt(lead, buffered, lead);
 		ctx->SbcLeadSilenceFrames = static_cast<ULONG>(restart.leadSilenceSamples / params.SamplesPerFrame());
+		ctx->SbcPcmTrim.Sync(ring);
 	}
 	// The copy keeps the endpoint's audio from the first sample this run played and skips only
 	// what came before it (CopyConsumedLocked), so what the wait for this stream cost is that

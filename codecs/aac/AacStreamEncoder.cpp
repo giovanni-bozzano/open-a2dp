@@ -113,6 +113,15 @@ bool AacStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferView&
 		return true;
 	}
 
+	// PCM the driver trimmed is timeline this stream moves past, exactly like a stall's skip: the
+	// next record carries it, and the clock no longer counts on audio that is gone.
+	if (leadKnown_) {
+		const uint32_t trimmed = pcmTrim_.TakeTrimmedFrames(pcm, ringBytesPerSample_);
+		producedSamples_ += trimmed;
+		pendingSkip_ += trimmed;
+	} else {
+		pcmTrim_.Sync(pcm);
+	}
 	const uint64_t target = TargetSamples(nowUs);
 	const uint64_t due = target > producedSamples_ ? target - producedSamples_ : 0;
 	const uint64_t buffered = pcm.ReadableBytes() / ringBytesPerSample_;
@@ -154,6 +163,7 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 		// The ring carries 24-in-32; the top 16 bits of each sample are the AAC input. A
 		// short read leaves the rest of the block silent, as the 16-bit path does.
 		available = pcm.ReadUpTo(ringBlock_.data(), wanted, ringBytesPerSample_);
+		pcmTrim_.NoteRead(available);
 		availableSamples = available / ringBytesPerSample_;
 		for (uint32_t frame = 0; frame < availableSamples; ++frame) {
 			for (uint16_t channel = 0; channel < params_.channels; ++channel) {
@@ -167,6 +177,7 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 	} else {
 		available = pcm.ReadUpTo(pcmBlock_.data() + static_cast<size_t>(lead) * bytesPerSample_, wanted,
 								 bytesPerSample_);
+		pcmTrim_.NoteRead(available);
 		availableSamples = available / bytesPerSample_;
 	}
 
