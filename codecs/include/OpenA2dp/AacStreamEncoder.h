@@ -48,6 +48,7 @@ struct AacStreamStats {
 	uint64_t silenceSamples = 0; // samples zero-filled because the ring was short
 	uint64_t primed = 0;         // encode calls that produced no output (AAC priming)
 	uint64_t droppedRecords = 0; // records the frame ring could not take
+	uint64_t oversizeFrames = 0; // frames dropped because they do not fit one media packet
 	uint64_t encodeErrors = 0;   // Encode/BuildMediaPayload failures
 };
 
@@ -96,6 +97,8 @@ private:
 	// Encodes one whole 1024-sample block: the lead silence still owed, then PCM from the ring,
 	// zero-filling only what the ring does not hold. Returns false on a fatal encoder error.
 	bool EncodeBlock(RingBufferView& pcm, RingBufferView& frames) noexcept;
+	// Hands clock a lost unit stood for to the next record, which tells the driver to skip it.
+	void CarrySkip(uint32_t samples) noexcept;
 
 	std::unique_ptr<IA2dpEncoder> encoder_;
 	AacStreamParams params_;
@@ -117,7 +120,7 @@ private:
 	std::vector<uint8_t> ringBlock_;  // samplesPerFrame_ * ringBytesPerSample_
 	std::vector<uint8_t> pcmBlock_;  // samplesPerFrame_ * bytesPerSample_
 	std::vector<uint8_t> accessUnit_; // encoder_->MaxFrameBytes()
-	std::vector<uint8_t> payload_;    // Ioctl::kMaxFramePayload
+	std::vector<uint8_t> payload_;    // any frame the encoder can produce, framed
 	// One entry per encoded block whose access unit has not come out yet, oldest first.
 	std::deque<BlockTiming> pendingTiming_;
 };

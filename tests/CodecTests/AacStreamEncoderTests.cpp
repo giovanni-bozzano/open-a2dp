@@ -256,24 +256,36 @@ TEST(AacStream_RealEncoderStartsAndProducesRecords)
 	CHECK_EQ(stream.Stats().encodeErrors, uint64_t{0});
 }
 
-TEST(AacStream_OversizeActualFrameIsFatal)
+TEST(AacStream_OversizeFrameIsDroppedAsASkip)
 {
 	TestRing pcm(64 * 1024);
 	TestRing frames(64 * 1024);
 
-	// Capacity alone is not a promise: an actual frame that cannot fit the media
-	// payload must still stop the stream instead of writing a corrupt record.
+	// A transient can make one CBR frame larger than a media packet. Only that frame is lost:
+	// the stream goes on, and the next record skips the block it stood for.
 	auto encoder = MakeEncoder();
 	encoder->maxFrameBytes = 768 * 2;
 	encoder->frameBytes = Ioctl::kMaxFramePayload + 1;
 	encoder->latmOverhead = 0;
+	FakeEncoder* const fake = encoder.get();
 
 	AacStreamEncoder stream;
 	REQUIRE(stream.Start(std::move(encoder), AacStreamParams{}, 0));
 	WritePcm(pcm, 0, 4096);
-	CHECK(!stream.Pump(100000, pcm.view, frames.view, 8));
+	REQUIRE(stream.Pump(0, pcm.view, frames.view, 1));
+	CHECK_EQ(stream.Stats().oversizeFrames, uint64_t{1});
 	CHECK_EQ(stream.Stats().records, uint64_t{0});
-	CHECK_EQ(stream.Stats().encodeErrors, uint64_t{1});
+	CHECK_EQ(stream.Stats().encodeErrors, uint64_t{0});
+
+	// The default lead makes a second block due at the same instant, so no clock jump adds to
+	// the skip.
+	fake->frameBytes = 100;
+	REQUIRE(stream.Pump(0, pcm.view, frames.view, 1));
+	uint8_t storage[Ioctl::kMaxFrameRecordBytes];
+	FrameRecord::Record record;
+	REQUIRE(FrameRecord::Read(frames.view, storage, sizeof(storage), record) == FrameRecord::ReadResult::Record);
+	CHECK_EQ(record.skippedSamples, uint32_t{Ioctl::kAacSamplesPerFrame});
+	CHECK_EQ(record.flags, Ioctl::kFrameFlagDiscontinuity);
 }
 
 // The preroll is silence in front of the PCM buffered at start, never padding behind it: the

@@ -30,7 +30,7 @@ constexpr uint32_t kSamplesPerFrame = 1024;
 // transients, so on noise bursts and sweeps its largest LATM payload is the average frame
 // plus 240 to 347 bytes at every rate and bitrate; a quiet tone stays within a few bytes and
 // hides it. 360 covers the worst measured. Without fragmentation an access unit has to fit
-// one RTP packet.
+// one RTP packet, and the service drops one that does not.
 constexpr size_t kMediaHeadroom = 360;
 
 // Highest supported bitrate whose average frame plus kMediaHeadroom fits payloadBytes,

@@ -217,7 +217,9 @@ zero-fill. [Diagnostics](../DIAGNOSTICS.md) explains them.
 
 - One service process per machine and one registration per codec per device.
 - AAC sends one access unit per packet, with no fragmentation. The bitrate is
-  capped to what one media packet carries.
+  capped so one media packet carries the encoder's largest frames, not just its
+  average; a frame that still does not fit is dropped, and the next record skips
+  its block, so the sink hears one block's gap and the stream continues.
 - AAC runs where the Media Foundation encoder is available; without it the
   service does not register AAC and the sink stays on a codec that works.
 - Codec payloads are not split across packets and packets are not aggregated.

@@ -1,5 +1,7 @@
 #include <OpenA2dp/AacStreamEncoder.h>
 
+#include "LatmWriter.h"
+
 #include <OpenA2dp/FrameRecord.h>
 #include <OpenA2dp/LatencyBudget.h>
 #include <OpenA2dp/PcmDepth.h>
@@ -40,8 +42,8 @@ bool AacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AacStr
 	// FrameRecord::Read rejects a record whose sample count is implausible.
 	// MaxFrameBytes() is the encoder's worst-case output capacity, not the size of
 	// the next frame: a real AAC encoder reports the ISO 14496-3 bound (768 bytes
-	// per channel), which is larger than the media payload. Actual payload size is
-	// enforced by BuildMediaPayload in EncodeBlock, so only reject a zero capacity.
+	// per channel), which is larger than the media payload. A frame that does not fit
+	// one media packet is dropped in EncodeBlock, so only reject a zero capacity.
 	if (format.sampleRate != params.sampleRate || format.channels != params.channels ||
 		format.bitsPerSample != 16 || samplesPerFrame == 0 || samplesPerFrame > 4096 || maxFrameBytes == 0) {
 		return false;
@@ -59,7 +61,10 @@ bool AacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AacStr
 			ringBlock_.assign(static_cast<size_t>(samplesPerFrame) * ringBytesPerSample, 0);
 		}
 		accessUnit_.assign(maxFrameBytes, 0);
-		payload_.assign(Ioctl::kMaxFramePayload, 0);
+		// Room for any frame the encoder can produce, so a payload that only misses the media
+		// packet is told apart from one that cannot be built at all.
+		payload_.assign(std::max<size_t>(Ioctl::kMaxFramePayload, maxFrameBytes + Latm::MaxOverhead(maxFrameBytes)),
+						0);
 	} catch (const std::bad_alloc&) {
 		return false;
 	}
@@ -207,6 +212,17 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 	// the one that just came out - not the block that was fed to get it.
 	const BlockTiming timing = pendingTiming_.front();
 	pendingTiming_.pop_front();
+	if (payload > Ioctl::kMaxFramePayload) {
+		// A transient made the encoder spend its bit reservoir on a frame larger than one media
+		// packet, and an access unit is never split across packets. Only this frame is lost: its
+		// block becomes clock the next record skips, so the sink hears one block's gap where
+		// stopping the encoder would silence the rest of the stream.
+		++stats_.oversizeFrames;
+		CarrySkip(timing.skippedSamples + samplesPerFrame_);
+		discontinuity_ = true;
+		producedSamples_ += samplesPerFrame_;
+		return true;
+	}
 	const uint32_t flags = discontinuity_ ? Ioctl::kFrameFlagDiscontinuity : 0;
 	if (FrameRecord::Write(frames, payload_.data(), static_cast<uint32_t>(payload), samplesPerFrame_,
 							timing.silenceSamples, timing.skippedSamples, flags)) {
@@ -218,16 +234,21 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 		// discontinuity. The PCM is already consumed, so nothing is retried. The skipped clock
 		// still has to reach the driver, so it moves to the next queued unit.
 		++stats_.droppedRecords;
-		if (pendingTiming_.empty()) {
-			pendingSkip_ += timing.skippedSamples;
-		} else {
-			pendingTiming_.front().skippedSamples += timing.skippedSamples;
-		}
+		CarrySkip(timing.skippedSamples);
 		discontinuity_ = true;
 	}
 
 	producedSamples_ += samplesPerFrame_;
 	return true;
+}
+
+void AacStreamEncoder::CarrySkip(uint32_t samples) noexcept
+{
+	if (pendingTiming_.empty()) {
+		pendingSkip_ += samples;
+	} else {
+		pendingTiming_.front().skippedSamples += samples;
+	}
 }
 
 } // namespace OpenA2dp
