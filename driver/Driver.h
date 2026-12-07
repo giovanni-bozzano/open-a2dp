@@ -910,9 +910,10 @@ _IRQL_requires_max_(DISPATCH_LEVEL)
 bool AudioStreamRunning(_In_ DEVICE_CONTEXT* ctx);
 
 // Prepares the PCM ring for a stream about to start at this format. Audio captured at this
-// format since the endpoint was heard in this run is the beginning of playback and is kept;
-// anything else predates the stream and is dropped. Done under AudioLock, so the copy's own
-// trims never move the read side at the same time. Returns the bytes dropped.
+// format since the endpoint was heard in this run is the beginning of playback and is kept, up to
+// the lead this stream starts with; anything else predates the stream and is dropped. Done under
+// AudioLock, so the copy's own trims never move the read side at the same time. Returns the bytes
+// dropped.
 _IRQL_requires_max_(DISPATCH_LEVEL)
 ULONG AudioDropStalePcm(_In_ DEVICE_CONTEXT* ctx, ULONG sampleRate, USHORT bytesPerFrame);
 

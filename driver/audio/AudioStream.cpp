@@ -229,10 +229,18 @@ ULONG AudioDropStalePcm(_In_ DEVICE_CONTEXT* ctx, ULONG sampleRate, USHORT bytes
 	KeAcquireSpinLock(&ctx->AudioLock, &irql);
 	const bool keep = ctx->AudioHeard != 0 && sampleRate != 0 && bytesPerFrame != 0 &&
 		ctx->PcmRingFormat == playbackFormat;
+	RingBufferView ring(ctx->PcmRingHeader, ctx->PcmRingData);
 	if (!keep)
 	{
-		RingBufferView ring(ctx->PcmRingHeader, ctx->PcmRingData);
 		dropped = ring.Discard(ring.ReadableBytes());
+	}
+	else
+	{
+		// While no stream ran, the copy held the ring to the lead of the stream before this one. A
+		// shorter lead now would start this stream with the difference as a backlog the clock never
+		// asks for, which the copy then trims away as a gap.
+		const uint32_t keepMs = LatencyBudget::TrimTargetMs(ctx->PacingLeadMs, LatencyBudget::kPcmSlackMs);
+		dropped = PcmBacklog::Trim(ring, PcmBacklog::LimitBytes(sampleRate, bytesPerFrame, keepMs), bytesPerFrame);
 	}
 	KeReleaseSpinLock(&ctx->AudioLock, irql);
 	return dropped;
