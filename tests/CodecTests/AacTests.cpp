@@ -379,7 +379,18 @@ TEST(Aac_MediaFoundation_FramesStayWithinTheMeasuredWorst)
 		for (const uint32_t bitrate : AacConfig::kSupportedBitrates) {
 			const size_t worst = AacConfig::WorstPayload(sampleRate, bitrate);
 			if (worst == 0) {
-				continue; // a pair the encoder refuses
+				// A 0 in the table is a pair the encoder refuses: asked directly, without the
+				// selection that steps around it, it still has to fail.
+				Params refused;
+				refused.sampleRate = sampleRate;
+				refused.channels = 2;
+				refused.bitrate = bitrate;
+				AacEncoder direct(refused);
+				const HRESULT hr = direct.Initialize();
+				std::printf("    %u bps @ %u Hz: refused by the encoder (hr=0x%08lX)\n", bitrate, sampleRate,
+							static_cast<unsigned long>(hr));
+				CHECK(FAILED(hr));
+				continue;
 			}
 			size_t maxPayload = 0;
 			for (int signal = 0; signal < 2; ++signal) {
