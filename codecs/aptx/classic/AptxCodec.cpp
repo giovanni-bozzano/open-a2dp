@@ -68,7 +68,7 @@ public:
 	size_t BuildMediaPayload(const uint8_t* frames, const size_t* frameSizes, size_t frameCount,
 							 uint8_t* out, size_t capacity) noexcept override
 	{
-		// No codec-specific payload header: the frames follow the RTP header back to back.
+		// No payload header of any kind: classic aptX packets carry no RTP header, only the frames.
 		if (frameCount != 0 && (frames == nullptr || frameSizes == nullptr)) {
 			return 0;
 		}

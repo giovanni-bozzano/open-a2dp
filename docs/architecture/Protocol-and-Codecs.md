@@ -79,10 +79,10 @@ safety net, not the normal path.
 |---|---|---|---|---|
 | SBC | 16, 32, 44.1, 48 kHz | mono, dual, stereo, joint stereo | 16-bit | RTP + one-byte SBC header + whole frames |
 | AAC-LC | 32, 44.1, 48 kHz | 1 or 2 | 16-bit; 24-in-32 narrowed | RTP + one LATM `AudioMuxElement` |
-| aptX | 44.1, 48 kHz | stereo | 16-bit; 24-in-32 narrowed | RTP + concatenated 4-byte frames |
+| aptX | 44.1, 48 kHz | stereo | 16-bit; 24-in-32 narrowed | concatenated 4-byte frames, no RTP header |
 | aptX HD | 44.1, 48 kHz | stereo | 24-in-32 | RTP + concatenated 6-byte frames |
 | LDAC | 44.1, 48, 88.2, 96 kHz | stereo | 16-bit or 24-in-32 | RTP + one-byte frame-count header + the encoder's frames |
-| aptX LL | 44.1, 48 kHz | stereo | 16-bit | RTP + concatenated 4-byte frames |
+| aptX LL | 44.1, 48 kHz | stereo | 16-bit | concatenated 4-byte frames, no RTP header |
 
 - **SBC** uses 16 blocks, 8 subbands, joint stereo or loudness by default, with
   the bitpool capped at 53 and the sink's range. At 44.1 kHz that is a 119-byte
@@ -108,7 +108,7 @@ safety net, not the normal path.
 
 ## Packetization
 
-Every path sends RTP version 2 with dynamic payload type 96 and a 12-byte header.
+Every path except classic aptX and aptX LL sends RTP version 2 with dynamic payload type 96 and a 12-byte header.
 The sequence advances per packet; the timestamp advances by the PCM samples the
 packet covers. One packet is in flight at a time per stream.
 
@@ -117,7 +117,8 @@ packet covers. One packet is in flight at a time per stream.
   cap is lower.
 - AAC carries exactly one LATM `AudioMuxElement` per packet, with the stream
   configuration inline. Records are never fragmented.
-- aptX and aptX HD carry concatenated frames with no codec-specific payload
+
+
   header.
 - LDAC adds a one-byte payload header carrying the frame count in its low four bits,
   as SBC does, then the encoder's frames. A sink reads the count before the frames.

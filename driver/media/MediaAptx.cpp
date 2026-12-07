@@ -4,7 +4,7 @@ namespace OpenA2dpDriver::Media
 {
 // Validates the configured aptX IE and hands the stream to the encoder service. The service
 // reads the endpoint's 16-bit PCM from the ring and writes records whose payload is the
-// concatenated 4-byte frames; the driver only adds the RTP header.
+// concatenated 4-byte frames; the driver sends them as they are, with no RTP header.
 void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t codecValue)
 {
 	const bool ll = codecValue == Ioctl::kCodecAptxLl;

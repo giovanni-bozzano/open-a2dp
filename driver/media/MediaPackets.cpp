@@ -246,9 +246,9 @@ static void NoteServiceRecord(DEVICE_CONTEXT* ctx, uint32_t samples)
 	}
 }
 
-// Builds one RTP packet from the frame ring. Caller holds MediaLock. One record is one
+// Builds one media packet from the frame ring. Caller holds MediaLock. One record is one
 // packet: the service already wrote the codec's media payload (a LATM AudioMuxElement, or
-// the concatenated aptX HD frames) with the sample count it covers.
+// the concatenated aptX frames) with the sample count it covers.
 ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 {
 	TrimFrameBacklog(ctx);
@@ -288,10 +288,15 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 	{
 		return 0;
 	}
+	// Classic aptX, and aptX LL which is classic aptX on the wire, travel with no RTP header: the
+	// sink reads the payload straight as aptX frames (AOSP's A2DP_VendorUsesRtpHeaderAptx is false),
+	// so a header in front would be decoded as audio. aptX HD, AAC and LDAC keep it.
+	const bool rtpHeader = ctx->ActiveCodec != Ioctl::kCodecAptx && ctx->ActiveCodec != Ioctl::kCodecAptxLl;
+	const size_t headerBytes = rtpHeader ? Rtp::kHeaderSize : 0;
 	// The service frames for the largest MTU this driver accepts, and a sink can grant less. A
 	// record its packet cannot carry would fail the send and end the stream, so it is dropped like
 	// a frame the service could not fit: the timeline moves past its audio and the stream goes on.
-	const size_t capacity = MediaPayloadCapacity(ctx);
+	const size_t capacity = ctx->MediaOutMtu > headerBytes ? ctx->MediaOutMtu - headerBytes : 0;
 	if (capacity != 0 && length > capacity)
 	{
 		ctx->RtpTimestamp += frameSamples;
@@ -307,12 +312,16 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 		return 0;
 	}
 
-	Rtp::Header rtp = {};
-	rtp.sequence = ctx->RtpSequence;
-	rtp.timestamp = ctx->RtpTimestamp;
-	rtp.ssrc = 1;
-	rtp.payloadType = Rtp::kDynamicPayloadType;
-	const size_t offset = Rtp::Write(rtp, ctx->MediaBuffer, sizeof(ctx->MediaBuffer));
+	size_t offset = 0;
+	if (rtpHeader)
+	{
+		Rtp::Header rtp = {};
+		rtp.sequence = ctx->RtpSequence;
+		rtp.timestamp = ctx->RtpTimestamp;
+		rtp.ssrc = 1;
+		rtp.payloadType = Rtp::kDynamicPayloadType;
+		offset = Rtp::Write(rtp, ctx->MediaBuffer, sizeof(ctx->MediaBuffer));
+	}
 	RtlCopyMemory(ctx->MediaBuffer + offset, payload, length);
 
 	samples = frameSamples;
