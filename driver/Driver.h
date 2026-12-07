@@ -225,8 +225,12 @@ struct SEND_SLOT
 // Media packets the transport may hold at once. With one, every packet waited for the previous
 // one's completion and the next run before it reached the controller, and that round trip came
 // out of each packet interval: a link that was briefly slow fell behind the codec for good and the
-// rings trimmed. A second slot keeps the next packet queued behind the one on the air.
-inline constexpr ULONG MediaSendSlots = 2;
+// rings trimmed. The slots bound throughput, not latency: a stream carries at most this many
+// packets per send round trip, and a link the controller shares with another sink completes a send
+// only after tens of milliseconds - two 15 ms aptX records per 50 ms round trip fell behind and
+// trimmed. How far ahead the packets run is still the pacing lead, because neither pacer builds a
+// packet past it.
+inline constexpr ULONG MediaSendSlots = 8;
 
 struct SIGNAL_PACKET
 {

@@ -158,7 +158,7 @@ consumer side. The service resets its producer index on the next stream start.
 
 One record becomes one media packet. The driver adds the 12-byte RTP header -
 except for classic aptX and aptX LL, which carry no RTP header - keeps
-up to two packets in flight, advances the sequence per packet and advances the timestamp
+up to eight packets in flight, advances the sequence per packet and advances the timestamp
 by the record's `samples`. It never packs two records into one packet and never
 fragments a record.
 

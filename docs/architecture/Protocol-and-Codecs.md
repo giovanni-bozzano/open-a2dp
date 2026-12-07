@@ -112,8 +112,11 @@ safety net, not the normal path.
 
 Every path except classic aptX and aptX LL sends RTP version 2 with dynamic payload type 96 and a 12-byte header.
 The sequence advances per packet; the timestamp advances by the PCM samples the
-packet covers. Up to two packets are in flight per stream, submitted in order, so the
-next packet waits in the transport instead of behind a completion and a work-item run.
+packet covers. Up to eight packets are in flight per stream, submitted in order, so the
+next packet waits in the transport instead of behind a completion and a work-item run,
+and a link that completes each send late - one the controller shares with another
+sink - still carries real time. Neither pacer builds a packet past the pacing lead, so
+the slots add throughput, not latency.
 
 - SBC adds a one-byte payload header carrying the frame count, then whole frames.
 

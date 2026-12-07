@@ -18,7 +18,7 @@ Typical values below are for a 44.1 kHz stereo stream; 48 kHz scales by about
 | PCM ring backlog | The lead plus the copy slack; the ring is sized by time at the widest format | under 10 ms |
 | Encoder pacing lead | `PrerollMs`, default 60 ms; aptX LL forces its own | 60 ms, or the stored value |
 | Packetization | Codec record size, SBC frames per packet | 10 to 23 ms |
-| Transport | Up to two sends in flight per stream | link dependent |
+| Transport | Up to eight sends in flight per stream, never past the lead | link dependent |
 | Sink buffer | Not ours | 50 to 200 ms or more |
 
 The driver-side total is roughly 100 to 120 ms at the default lead. The pacing
