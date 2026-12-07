@@ -339,7 +339,8 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 	const bool tick = InterlockedExchange(&ctx->MediaTickPending, 0) != 0;
 	if (ctx->MediaActive && ctx->MediaChannel != nullptr)
 	{
-		if (InterlockedCompareExchange(&ctx->MediaMode, 0, 0) == MediaModeService)
+		const bool service = InterlockedCompareExchange(&ctx->MediaMode, 0, 0) == MediaModeService;
+		if (service)
 		{
 			TickService(ctx, tick);
 		}
@@ -352,8 +353,13 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 		{
 			WdfTimerStop(ctx->MediaTimer, FALSE);
 		}
-		else
+		else if (tick || !service)
 		{
+			// A service stream's timer is the clock that wakes the encoder service, armed at each
+			// of its own runs. Re-arming it from a completion run would push the next tick back by
+			// a period: completions that keep arriving less than a period apart - a backlog
+			// draining through the send slots - would leave the service without a wake until the
+			// PCM ring trimmed.
 			ArmMediaTimer(ctx);
 		}
 	}
