@@ -93,6 +93,18 @@ bool SubmitPacket(DEVICE_CONTEXT* ctx, ULONG length)
 	// The completion work item notices the send left and closes the interval, so a link that
 	// buffers or retries becomes a number instead of only a trim the user cannot explain.
 	ctx->MediaSendPending[index] = TRUE;
+	// Sample the pending flags at a submit, where they are fullest. They are only cleared under
+	// MediaLock, so a run that fills the lead counts every packet it submitted; a status read
+	// between sends would otherwise see zero on a link that completes quickly.
+	ULONG inFlight = 0;
+	for (ULONG slot = 0; slot < MediaSendSlots; ++slot)
+	{
+		inFlight += ctx->MediaSendPending[slot] != FALSE ? 1u : 0u;
+	}
+	if (inFlight > static_cast<ULONG>(InterlockedCompareExchange(&ctx->MediaInFlightPeak, 0, 0)))
+	{
+		InterlockedExchange(&ctx->MediaInFlightPeak, static_cast<LONG>(inFlight));
+	}
 	ctx->MediaSendNext = (index + 1) % MediaSendSlots;
 	return true;
 }

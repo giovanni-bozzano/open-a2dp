@@ -147,6 +147,7 @@ TEST(StatusReport_VerboseListsEveryField)
 									"status.worstSendTransportMs", "status.worstSendResumeMs",
 									"status.linkMode", "status.lastWakeMs", "status.packetsInFlight",
 									"status.listedFormatMask", "status.firstListedFormat",
+									"status.packetsInFlightPeak",
 									"version.maxFramePayload"})
 	{
 		CHECK(Contains(report, field));
@@ -367,11 +368,13 @@ TEST(StatusReport_ShowsPacketsInFlight)
 	// with the link instead of being fixed.
 	Ioctl::Status status = StreamingStatus();
 	status.packetsInFlight = 3;
+	status.packetsInFlightPeak = 4;
 	CHECK(Contains(Report(false, status, StreamingPreference()),
-		"in flight       3 packets in the transport (of 8 send slots)"));
+		"in flight       3 now, 4 peak since the counters were reset (of 8 send slots)"));
+	// A poll between sends sees zero; the peak keeps the burst visible.
 	status.packetsInFlight = 0;
 	CHECK(Contains(Report(false, status, StreamingPreference()),
-		"in flight       0 packets in the transport (of 8 send slots)"));
+		"in flight       0 now, 4 peak since the counters were reset (of 8 send slots)"));
 }
 
 TEST(StatusReport_ListedFormatsFollowTheLead)

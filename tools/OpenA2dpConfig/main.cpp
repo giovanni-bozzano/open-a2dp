@@ -685,9 +685,10 @@ constexpr RowTip kRowTips[] = {
 	{"in flight",
 	 L"Media packets the Bluetooth transport holds right now, and how many it can hold.\n\n"
 	 L"This is a live number, not a setting: a stream normally has one or two packets out, "
-	 L"more at a start and after a stall. A value that stays at the maximum means the link or "
-	 L"the headset is not completing sends, which shows up as trimmed or late audio. Compare it "
-	 L"with Worst gaps and the send failure count in Counters."},
+	 L"more at a start and after a stall. The first number is the moment of this report, so it "
+	 L"is often zero; the peak is the most seen at once since Reset counters. A peak that stays "
+	 L"at the maximum means the link or the headset is not completing sends, which shows up as "
+	 L"trimmed or late audio. Compare it with Worst gaps and the send failure count."},
 	{"not copied",
 	 L"Audio Windows handed over too late, or while the driver's buffer was full, so it "
 	 L"could not be copied.\n\n"

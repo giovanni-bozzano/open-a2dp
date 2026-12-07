@@ -20,7 +20,7 @@ field with its decimal and hex value.
 | `link` | The ACL's power state and how long the last wake took; a link in sniff makes a start wait for a slot |
 | `sink jack` | The endpoint is reported unplugged during a format rebuild; nothing can play until it returns |
 | `codec` | The codec the stream runs, or the one negotiated but not streaming |
-| `in flight` | Packets the transport holds right now, against its send slots; the count varies with the link, so a value that stays at the maximum means sends are not completing |
+| `in flight` | Media sends submitted and not yet reaped, and the most at once since the counters were reset, against its send slots; the live count is often zero between sends, while a peak that stays at the maximum means sends are not completing |
 | `media MTU` | What one media packet carries and the AAC bitrate that fits |
 | `sink name`, `sink formats` | The sink's name, rates, channel counts and advertised codecs |
 | `endpoint format`, `listed formats`, `refused streams` | The rates, channels and depths Windows is offered and the one it opens; a pin, an empty list or refused formats explains silence |

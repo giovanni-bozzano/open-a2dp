@@ -260,6 +260,7 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 	AppendField(text, "status.pcmBufferedMs", status.pcmBufferedMs);
 	AppendField(text, "status.frameBufferedMs", status.frameBufferedMs);
 	AppendField(text, "status.packetsInFlight", status.packetsInFlight);
+	AppendField(text, "status.packetsInFlightPeak", status.packetsInFlightPeak);
 	AppendField(text, "status.pcmTrimmedBytes", status.pcmTrimmedBytes);
 	AppendField(text, "status.framesTrimmed", status.framesTrimmed);
 	AppendField(text, "status.pacingLeadMs", status.pacingLeadMs);
@@ -575,8 +576,8 @@ void AppendLatency(std::string& text, const Ioctl::Status& status)
 	// a fixed number: a start fills the pacing lead and a slow link leaves sends queued, so a
 	// value that stays at the maximum is a link that is not completing them.
 	AppendLine(text, "in flight",
-			   Format("%u packets in the transport (of %u send slots)", status.packetsInFlight,
-					  Ioctl::kMediaSendSlots));
+			   Format("%u now, %u peak since the counters were reset (of %u send slots)",
+					  status.packetsInFlight, status.packetsInFlightPeak, Ioctl::kMediaSendSlots));
 	// Audio the driver could not deliver in time: silence where the stream ran dry is an
 	// underrun, and audio discarded to stay near live after a stall is a trim. Both are
 	// cumulative across streams until the counters are reset, so a new stream cannot hide an

@@ -305,8 +305,10 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		out->packetsInFlight = 0;
 		for (ULONG slot = 0; slot < MediaSendSlots; ++slot)
 		{
-			out->packetsInFlight += L2capSendIdle(&ctx->MediaSend[slot]) ? 0u : 1u;
+			out->packetsInFlight += ctx->MediaSendPending[slot] != FALSE ? 1u : 0u;
 		}
+		out->packetsInFlightPeak =
+			static_cast<uint32_t>(InterlockedCompareExchange(&ctx->MediaInFlightPeak, 0, 0));
 		out->packetsSent = ctx->PacketsSent;
 		out->framesDropped = static_cast<uint64_t>(InterlockedCompareExchange64(&ctx->FramesDropped, 0, 0));
 		out->underruns = static_cast<uint64_t>(InterlockedCompareExchange64(&ctx->Underruns, 0, 0));
@@ -689,6 +691,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		ctx->AudioRunDroppedBytes = 0;
 		InterlockedExchange64(&ctx->ServiceSilenceSamples, 0);
 		ctx->LatencyPeakMs = 0;
+		ctx->MediaInFlightPeak = 0;
 		ctx->WorstRenderGapMs = 0;
 		ctx->WorstServiceGapMs = 0;
 		ctx->WorstSendMs = 0;

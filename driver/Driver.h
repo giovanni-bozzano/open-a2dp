@@ -667,6 +667,9 @@ struct DEVICE_CONTEXT
 	ULONGLONG LastRecordTime;
 	ULONGLONG MediaSendStarted[MediaSendSlots];
 	BOOLEAN MediaSendPending[MediaSendSlots];
+	// Most media sends the transport held at once since the counters were reset. Sampled at
+	// submit, where the slots are fullest, because a status read between sends sees zero.
+	volatile LONG MediaInFlightPeak;
 	// Last time the send split was logged; bounds a starved work item to one line a second.
 	ULONGLONG MediaSendLogTime;
 	// Consecutive observations each ring has been over its limit. A backlog has to persist before

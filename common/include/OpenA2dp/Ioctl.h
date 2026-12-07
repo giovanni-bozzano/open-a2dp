@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 18;
+constexpr uint32_t kAbiVersion = 19;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -341,6 +341,10 @@ struct Status {
 	// a packet per free send slot, so a healthy stream holds one or two and a stalled link lets
 	// the count climb to kMediaSendSlots.
 	uint32_t packetsInFlight;
+	// The most sends seen in the transport at once since the counters were reset. A status poll
+	// lands between sends on a link that completes quickly, so this is what shows a start or a
+	// stall that filled the slots.
+	uint32_t packetsInFlightPeak;
 	// Pacing lead the running stream is sent ahead of the media clock by, and the worst
 	// driver-side latency (lead plus both ring fills) seen since the counters were reset, so a
 	// transient backlog spike is still visible after the stream trimmed back to live.
@@ -581,7 +585,7 @@ static_assert(sizeof(RegisterEncoderOut) == 32, "RegisterEncoderOut layout is pa
 static_assert(sizeof(WaitEventOut) == 44, "WaitEventOut layout is part of the ABI");
 static_assert(sizeof(SharedRings) == 48, "SharedRings layout is part of the driver/service ABI");
 static_assert(sizeof(FrameRecordHeader) == 20, "FrameRecordHeader layout is part of the ABI");
-static_assert(sizeof(Status) == 376, "Status layout is part of the driver/CLI ABI");
+static_assert(sizeof(Status) == 384, "Status layout is part of the driver/CLI ABI");
 static_assert(kMaxFrameRecordBytes >= kMaxFramePayload + sizeof(FrameRecordHeader),
 			  "a maximum-size frame must fit in one record");
 
