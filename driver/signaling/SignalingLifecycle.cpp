@@ -198,12 +198,16 @@ void SignalingOnAudioPause(_In_ DEVICE_CONTEXT* ctx)
 	// The endpoint is the reason the stream exists, so a pause suspends it - after a grace, so a
 	// short pause resumes without a START round trip. The work item sends SUSPEND when the timer
 	// fires, which is legal from Streaming alone.
-	// The sink's stored grace decides how long a resume may skip START. The preference lock is a
-	// leaf held only for the copy, so this is safe on the audio path's IRQL.
+	// The running codec's stored grace decides how long a resume may skip START: a codec that is
+	// slow to start or has a long lead may deserve a different grace from a short-record one.
+	// The preference lock is a leaf held only for the copy, so this is safe on the audio path's
+	// IRQL.
 	uint32_t graceMs;
 	KIRQL irql;
 	KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
-	graceMs = Ioctl::EffectivePauseGraceMs(ctx->Preference.pauseGraceMs);
+	const uint32_t codec =
+		ctx->ActiveCodec < Ioctl::kCodecCount ? ctx->ActiveCodec : Ioctl::kCodecSbc;
+	graceMs = Ioctl::EffectivePauseGraceMs(ctx->Preference.pauseGraceMs[codec]);
 	KeReleaseSpinLock(&ctx->PreferenceLock, irql);
 	InterlockedExchange(&ctx->PauseGrace, 1);
 	WdfTimerStart(ctx->PauseGraceTimer, WDF_REL_TIMEOUT_IN_MS(graceMs));

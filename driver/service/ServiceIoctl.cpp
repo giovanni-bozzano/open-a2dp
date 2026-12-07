@@ -448,18 +448,29 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 									ctx->Preference.sbcFramesPerPacket != in->sbcFramesPerPacket;
 			const bool aacChanged = ctx->Preference.aacBitrate != in->aacBitrate;
 			const bool ldacChanged = ctx->Preference.ldacQuality != in->ldacQuality;
-			// The pacing lead shapes every codec, so it always belongs to the stream.
-			const bool leadChanged = ctx->Preference.prerollMs != in->prerollMs;
-			// The grace shapes the next pause, not the stream that is running, so it is stored
-			// without a renegotiation.
-			const bool graceChanged = ctx->Preference.pauseGraceMs != in->pauseGraceMs;
+			// The lead shapes the stream of the codec it belongs to, so only the running codec's
+			// entry belongs to this stream. The grace shapes the next pause, not the stream that
+			// is running, so it is stored without a renegotiation either way.
+			bool leadChanged = false;
+			bool leadAffectsStream = false;
+			bool graceChanged = false;
+			for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+			{
+				if (ctx->Preference.prerollMs[codec] != in->prerollMs[codec])
+				{
+					leadChanged = true;
+					leadAffectsStream = leadAffectsStream || codec == ctx->ActiveCodec;
+				}
+				graceChanged = graceChanged ||
+							   ctx->Preference.pauseGraceMs[codec] != in->pauseGraceMs[codec];
+			}
 			parametersChanged = sbcChanged || aacChanged || ldacChanged || leadChanged || graceChanged;
 			// A setting that belongs to a codec the stream is not running changes nothing it
 			// sends: storing it is enough, and suspending a playing stream to apply it would
 			// be a restart the listener pays for and cannot hear. The codec in use is the one
 			// the running stream encodes, which is also the one the settings window shows
 			// while the choice is automatic.
-			parametersAffectStream = leadChanged ||
+			parametersAffectStream = leadAffectsStream ||
 								 (sbcChanged && ctx->ActiveCodec == Ioctl::kCodecSbc) ||
 								 (aacChanged && ctx->ActiveCodec == Ioctl::kCodecAac) ||
 								 (ldacChanged && ctx->ActiveCodec == Ioctl::kCodecLdac);
@@ -477,11 +488,22 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			}
 			OA2DP_INFO(ctx, "Service",
 				"codec preference changed (flags 0x%08X, codec %u, SBC bitpool %u, blocks %u, subbands %u, "
-				"allocation 0x%02X, AAC bitrate %u, preroll %u ms, SBC frames per packet %u, "
-				"LDAC quality %u, pause grace %u ms)",
+				"allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u)",
 				in->flags, static_cast<unsigned>(in->codec), in->sbcBitpool, in->sbcBlocks, in->sbcSubbands,
-				in->sbcAllocation, in->aacBitrate, in->prerollMs, in->sbcFramesPerPacket, in->ldacQuality,
-				in->pauseGraceMs);
+				in->sbcAllocation, in->aacBitrate, in->sbcFramesPerPacket, in->ldacQuality);
+			for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+			{
+				if (in->prerollMs[codec] != 0)
+				{
+					OA2DP_INFO(ctx, "Service", "%s pacing lead %u ms", CodecValueName(codec),
+							   in->prerollMs[codec]);
+				}
+				if (in->pauseGraceMs[codec] != 0)
+				{
+					OA2DP_INFO(ctx, "Service", "%s pause grace %u ms", CodecValueName(codec),
+							   in->pauseGraceMs[codec]);
+				}
+			}
 			// Stored before the renegotiation so the switch survives a reload; the IOCTL
 			// still succeeds in memory if the file cannot be written.
 			ConfigSaveSettings(ctx);

@@ -172,18 +172,23 @@ void AppendPreference(std::string& text, const Ioctl::Preference& preference)
 	{
 		AppendLine(text, "AAC bitrate", Format("%u bps", preference.aacBitrate));
 	}
-	// LL forces its own lead, so a stored value is not a setting it runs with; the value in use is
-	// reported with the buffers instead.
-	const bool fixedLead = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
-						   preference.codec == Ioctl::kCodecAptxLl;
-	if (preference.prerollMs != 0 && !fixedLead)
+	// Each codec keeps its own lead and grace, so a stored value is reported with the codec it
+	// belongs to. LL forces its own lead, so a value stored for it is not a setting it runs
+	// with; the value in use is reported with the buffers instead.
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
 	{
-		AppendLine(text, "pacing lead", Format("%u ms (stored)", preference.prerollMs));
-	}
-	// How long a paused stream is kept: the setting that decides whether a resume costs a START.
-	if (preference.pauseGraceMs != 0)
-	{
-		AppendLine(text, "pause grace", Format("%u ms (stored)", preference.pauseGraceMs));
+		if (preference.prerollMs[codec] != 0 && codec != Ioctl::kCodecAptxLl)
+		{
+			AppendLine(text, "pacing lead",
+					   Format("%u ms for %s (stored)", preference.prerollMs[codec], CodecName(codec)));
+		}
+		// How long a paused stream of this codec is kept: the setting that decides whether a
+		// resume costs a START.
+		if (preference.pauseGraceMs[codec] != 0)
+		{
+			AppendLine(text, "pause grace",
+					   Format("%u ms for %s (stored)", preference.pauseGraceMs[codec], CodecName(codec)));
+		}
 	}
 	if (preference.sbcFramesPerPacket != 0)
 	{
@@ -275,8 +280,16 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 	AppendField(text, "preference.codec", preference.codec);
 	AppendField(text, "preference.aacBitrate", preference.aacBitrate);
 	AppendField(text, "preference.sbcBitpool", preference.sbcBitpool);
-	AppendField(text, "preference.prerollMs", preference.prerollMs);
-	AppendField(text, "preference.pauseGraceMs", preference.pauseGraceMs);
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+	{
+		AppendField(text, Format("preference.prerollMs[%s]", CodecName(codec)).c_str(),
+					preference.prerollMs[codec]);
+	}
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+	{
+		AppendField(text, Format("preference.pauseGraceMs[%s]", CodecName(codec)).c_str(),
+					preference.pauseGraceMs[codec]);
+	}
 	AppendField(text, "preference.sbcFramesPerPacket", preference.sbcFramesPerPacket);
 	AppendField(text, "preference.sbcBlocks", preference.sbcBlocks);
 	AppendField(text, "preference.sbcSubbands", preference.sbcSubbands);
@@ -550,7 +563,8 @@ void AppendBuffers(std::string& text, const Ioctl::Status& status, const Ioctl::
 	// The driver holds the lead at one access unit of the running codec, so a stored value below
 	// that is raised rather than served: a lead shorter than a packet can only be padded. The
 	// report says so instead of showing a number the service does not use.
-	const uint32_t storedLead = Ioctl::EffectivePrerollMs(preference.prerollMs);
+	const uint32_t codec = status.codec < Ioctl::kCodecCount ? status.codec : Ioctl::kCodecSbc;
+	const uint32_t storedLead = Ioctl::EffectivePrerollMs(preference.prerollMs[codec]);
 	AppendLine(text, "pacing lead",
 			   status.pacingLeadMs > storedLead
 				   ? Format("%u ms ahead of the media clock (raised from the stored %u ms: one packet "

@@ -35,6 +35,23 @@ NTSTATUS MediaInitialize(_In_ DEVICE_CONTEXT* ctx)
 	return WdfTimerCreate(&timerConfig, &attrs, &ctx->MediaTimer);
 }
 
+// Takes the lead and the SBC packet cap of the codec this stream starts: the kernel pacer, the
+// service event and the presentation position then all describe the same distance ahead of the
+// media clock, and another codec's stored lead cannot move this stream.
+static void SelectPacingLead(DEVICE_CONTEXT* ctx, uint32_t codec)
+{
+	KIRQL irql;
+	KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
+	const uint32_t preferred =
+		codec < Ioctl::kCodecCount ? ctx->Preference.prerollMs[codec] : 0;
+	const uint32_t framesPerPacket = ctx->Preference.sbcFramesPerPacket;
+	KeReleaseSpinLock(&ctx->PreferenceLock, irql);
+	ctx->PacingLeadMs = Ioctl::EffectivePrerollMs(preferred);
+	ctx->SbcFramesPerPacket = framesPerPacket;
+	ctx->SbcUnderrunPackets = 0;
+	ctx->SbcUnderrunLogTime = 0;
+}
+
 void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_bytes_(ieLength) const UCHAR* ie,
 	_In_ SIZE_T ieLength)
 {
@@ -44,19 +61,6 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 	{
 		OA2DP_WARN(ctx, "Media", "not starting, the link is closing");
 		return;
-	}
-	// Take the pacing lead once per stream: the kernel pacer, the service event and the
-	// presentation position then all describe the same distance ahead of the media clock.
-	{
-		KIRQL irql;
-		KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
-		const uint32_t preferred = ctx->Preference.prerollMs;
-		const uint32_t framesPerPacket = ctx->Preference.sbcFramesPerPacket;
-		KeReleaseSpinLock(&ctx->PreferenceLock, irql);
-		ctx->PacingLeadMs = Ioctl::EffectivePrerollMs(preferred);
-		ctx->SbcFramesPerPacket = framesPerPacket;
-		ctx->SbcUnderrunPackets = 0;
-		ctx->SbcUnderrunLogTime = 0;
 	}
 	const PinFormat pin = SnapshotPinFormat(ctx);
 	// Audio the endpoint played while no stream carried it is the beginning of playback when the
@@ -105,6 +109,7 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 	}
 	if (codec == Avdtp::CodecType::Aac)
 	{
+		SelectPacingLead(ctx, Ioctl::kCodecAac);
 		StartAac(ctx, ie, ieLength);
 		return;
 	}
@@ -115,18 +120,22 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 		uint8_t channelModes = 0;
 		if (Ldac::ParseIe(ie, ieLength, capabilities, channelModes))
 		{
+			SelectPacingLead(ctx, Ioctl::kCodecLdac);
 			StartLdac(ctx, ie, ieLength);
 		}
 		else if (AptxLl::ParseIe(ie, ieLength, capabilities))
 		{
+			SelectPacingLead(ctx, Ioctl::kCodecAptxLl);
 			StartAptx(ctx, ie, ieLength, Ioctl::kCodecAptxLl);
 		}
 		else if (AptxHd::ParseIe(ie, ieLength, capabilities))
 		{
+			SelectPacingLead(ctx, Ioctl::kCodecAptxHd);
 			StartAptxHd(ctx, ie, ieLength);
 		}
 		else
 		{
+			SelectPacingLead(ctx, Ioctl::kCodecAptx);
 			StartAptx(ctx, ie, ieLength, Ioctl::kCodecAptx);
 		}
 		return;
@@ -149,6 +158,7 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 		return;
 	}
 
+	SelectPacingLead(ctx, Ioctl::kCodecSbc);
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->Encoder.Reset(params);
 	ctx->MediaBusySince = 0;

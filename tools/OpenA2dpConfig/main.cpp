@@ -175,7 +175,8 @@ enum class CodecTab {
 };
 constexpr int kTabCount = static_cast<int>(CodecTab::Count);
 
-// A row every tab shows: the sample rate and the pacing lead shape every codec.
+// A row every tab shows. The sample rate, the pacing lead and the pause grace are the open
+// tab's codec's own entries, so switching tabs shows that codec's values.
 constexpr int kAllTabs = -1;
 
 struct TabInfo
@@ -973,15 +974,17 @@ constexpr FieldTip kFieldTips[] = {
 	 L"stutters or the headset is far away. This is a local setting - the headset is not told "
 	 L"which mode is in use - and it applies the next time an LDAC stream starts."},
 	{kPacingLeadCombo,
-	 L"How far ahead of Windows' audio clock the driver sends sound. This is the main "
-	 L"latency control. aptX LL has a fixed lead and does not use this setting.\n\n"
+	 L"How far ahead of Windows' audio clock the driver sends this codec's sound. This is the "
+	 L"main latency control for that codec. The value belongs to the codec whose tab is open, "
+	 L"and aptX LL has a fixed lead and does not use this setting.\n\n"
 	 L"A longer lead gives the PC and Bluetooth more time to recover from delays, so audio is "
 	 L"more stable but reaches the headset later. A shorter lead feels snappier and raises the "
-	 L"risk of gaps; the driver never goes below one packet of the current codec. Start at "
+	 L"risk of gaps; the driver never goes below one packet of the codec. Start at "
 	 L"60 ms. Raise it if Underruns or Trimmed grows; lower it one step at a time if playback "
 	 L"stays clean. The Latency line is this lead plus Buffered."},
 	{kPauseGraceCombo,
-	 L"How long a paused stream is kept before it is suspended.\n\n"
+	 L"How long a paused stream of this codec is kept before it is suspended. The value belongs "
+	 L"to the codec whose tab is open.\n\n"
 	 L"A pause shorter than this resumes at once, without an AVDTP START round trip; a longer "
 	 L"one suspends the stream and the next play pays for START. Raising it makes short breaks "
 	 L"- a seek, a notification, a video pausing - start instantly, at the cost of a silent "
@@ -1383,19 +1386,19 @@ void SelectPreferenceValues(HWND hwnd)
 		return;
 	}
 	const Ioctl::Preference& preference = state->preference;
+	// The format array is indexed by codec value, not tab: the tab order is the window's.
+	const int tab = state->tab >= 0 && state->tab < kTabCount ? state->tab : 0;
+	const uint32_t codec = CodecOfTab(tab);
 	SelectComboValue(hwnd, kBitrateCombo, preference.aacBitrate);
 	SelectComboValue(hwnd, kBlocksCombo, preference.sbcBlocks);
 	SelectComboValue(hwnd, kSubbandsCombo, preference.sbcSubbands);
 	SelectComboValue(hwnd, kAllocationCombo, preference.sbcAllocation);
 	SelectComboValueOrAdd(hwnd, kBitpoolCombo, preference.sbcBitpool);
-	SelectComboValueOrAdd(hwnd, kPacingLeadCombo, preference.prerollMs);
-	SelectComboValueOrAdd(hwnd, kPauseGraceCombo, preference.pauseGraceMs);
+	// The lead and the grace are the open codec's own entries, like its sample rate.
+	SelectComboValueOrAdd(hwnd, kPacingLeadCombo, preference.prerollMs[codec]);
+	SelectComboValueOrAdd(hwnd, kPauseGraceCombo, preference.pauseGraceMs[codec]);
 	SelectComboValueOrAdd(hwnd, kSbcFramesCombo, preference.sbcFramesPerPacket);
 	SelectComboValue(hwnd, kLdacQualityCombo, preference.ldacQuality);
-	// The sample rate row is the open codec's own entry: every codec keeps its own format.
-	const int tab = state->tab >= 0 && state->tab < kTabCount ? state->tab : 0;
-	// The format array is indexed by codec value, not tab: the tab order is the window's.
-	const uint32_t codec = CodecOfTab(tab);
 	SelectComboValue(hwnd, kFormatCombo,
 					 FormatComboValue(state->endpointFormat.sampleRate[codec],
 									  state->endpointFormat.channels[codec]));
@@ -1673,10 +1676,9 @@ void ApplyLayout(HWND hwnd)
 	// codec, so the other codecs' controls are hidden rather than destroyed - their stored
 	// values keep.
 	const int contentTop = bodyTop + inset;
-	// LL has no pacing lead setting: hide that row on its tab and while it is the chosen codec.
-	// The pause grace above it stays, so the shared rows do not move.
-	const bool fixedLead = state->tab == static_cast<int>(CodecTab::AptxLl) ||
-		ComboValue(hwnd, kCodecCombo) == CodecEntryValue(false, static_cast<int>(CodecTab::AptxLl));
+	// LL has no pacing lead setting, so its tab hides that row. The pause grace on the other
+	// shared row stays, so the table does not move.
+	const bool fixedLead = state->tab == static_cast<int>(CodecTab::AptxLl);
 	const HWND pacingLead = GetDlgItem(hwnd, kPacingLeadCombo);
 	for (const Field& field : Fields)
 	{
@@ -1987,9 +1989,9 @@ void CreateControls(HWND hwnd)
 		state->sessionPanel = GetDlgItem(hwnd, kStatusList);
 	}
 
-	// The top of every table: the settings every codec shares, with the pause grace above the
-	// pacing lead. The rows below them belong to the shown codec alone, so a box is only offered
-	// where it changes something.
+	// The top of every table: the open codec's format, pause grace and pacing lead. The values
+	// change with the tab; the rows below belong to the shown codec alone, so a box is only
+	// offered where it changes something.
 	CreateField(hwnd, L"Sample rate", kFormatCombo, kAllTabs, 0, 0, font);
 	CreateField(hwnd, L"Pause grace", kPauseGraceCombo, kAllTabs, 1, 0, font);
 	CreateField(hwnd, L"Pacing lead", kPacingLeadCombo, kAllTabs, 1, 1, font);
@@ -2666,14 +2668,29 @@ enum class StoreOutcome {
 };
 
 // The ABI fields are not settings, so they do not count as a difference.
+bool SamePerCodec(const uint32_t (&first)[Ioctl::kCodecCount],
+				   const uint32_t (&second)[Ioctl::kCodecCount])
+{
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+	{
+		if (first[codec] != second[codec])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool SamePreference(const Ioctl::Preference& first, const Ioctl::Preference& second)
 {
 	return first.flags == second.flags && first.codec == second.codec &&
 		   first.aacBitrate == second.aacBitrate && first.sbcBitpool == second.sbcBitpool &&
 		   first.sbcBlocks == second.sbcBlocks && first.sbcSubbands == second.sbcSubbands &&
-		   first.sbcAllocation == second.sbcAllocation && first.prerollMs == second.prerollMs &&
+		   first.sbcAllocation == second.sbcAllocation &&
 		   first.sbcFramesPerPacket == second.sbcFramesPerPacket &&
-		   first.ldacQuality == second.ldacQuality && first.pauseGraceMs == second.pauseGraceMs;
+		   first.ldacQuality == second.ldacQuality &&
+		   SamePerCodec(first.prerollMs, second.prerollMs) &&
+		   SamePerCodec(first.pauseGraceMs, second.pauseGraceMs);
 }
 
 bool SameEndpointFormat(const Ioctl::EndpointFormat& first, const Ioctl::EndpointFormat& second)
@@ -2744,6 +2761,8 @@ void ApplySettings(HWND hwnd)
 
 	// Start from the stored preference so a field the window does not expose is kept.
 	Ioctl::Preference preference = state->preference;
+	// The tab decides which codec's per-codec entries the shared controls show.
+	const uint32_t codec = CodecOfTab(state->tab >= 0 && state->tab < kTabCount ? state->tab : 0);
 	// The drop-down decides whether a codec is forced at all, and which one; the tab the pane
 	// shows has nothing to say about it.
 	const uint32_t choice = ComboValue(hwnd, kCodecCombo);
@@ -2754,16 +2773,15 @@ void ApplySettings(HWND hwnd)
 	preference.sbcBlocks = ComboValue(hwnd, kBlocksCombo);
 	preference.sbcSubbands = ComboValue(hwnd, kSubbandsCombo);
 	preference.sbcAllocation = ComboValue(hwnd, kAllocationCombo);
-	preference.prerollMs = ComboValue(hwnd, kPacingLeadCombo);
-	preference.pauseGraceMs = ComboValue(hwnd, kPauseGraceCombo);
+	// The lead and the grace carry the open codec's entry; the other codecs keep their own.
+	preference.prerollMs[codec] = ComboValue(hwnd, kPacingLeadCombo);
+	preference.pauseGraceMs[codec] = ComboValue(hwnd, kPauseGraceCombo);
 	preference.sbcFramesPerPacket = ComboValue(hwnd, kSbcFramesCombo);
 	preference.ldacQuality = ComboValue(hwnd, kLdacQualityCombo);
 
 	// The combo carries the format of the open codec; the other codecs keep their own entry.
 	const uint32_t formatValue = ComboValue(hwnd, kFormatCombo);
 	Ioctl::EndpointFormat endpointFormat = state->endpointFormat;
-	// The format array is indexed by codec value, not tab: the tab order is the window's.
-	const uint32_t codec = CodecOfTab(state->tab >= 0 && state->tab < kTabCount ? state->tab : 0);
 	endpointFormat.sampleRate[codec] = formatValue / 10;
 	endpointFormat.channels[codec] = formatValue % 10;
 	endpointFormat.abiVersion = Ioctl::kAbiVersion;

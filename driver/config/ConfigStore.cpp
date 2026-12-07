@@ -235,14 +235,27 @@ void LogSettings(_In_ DEVICE_CONTEXT* ctx, const char* action, const wchar_t* pa
 {
 	OA2DP_INFO(ctx, "Config",
 			   "settings %s %ws: codec preference %s (SBC bitpool %u, blocks %u, subbands %u, "
-			   "allocation 0x%02X, AAC bitrate %u, preroll %u ms, SBC frames per packet %u, "
-			   "LDAC quality %u, pause grace %u ms)",
+			   "allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u)",
 			   action, path,
 			   (preference.flags & Ioctl::kPreferenceForceCodec) != 0 ? CodecValueName(preference.codec) : "auto",
 			   preference.sbcBitpool,
 			   preference.sbcBlocks, preference.sbcSubbands, preference.sbcAllocation,
-			   preference.aacBitrate, preference.prerollMs, preference.sbcFramesPerPacket,
-			   preference.ldacQuality, preference.pauseGraceMs);
+			   preference.aacBitrate, preference.sbcFramesPerPacket, preference.ldacQuality);
+	// The lead and the grace belong to a codec, so they are logged per codec and only where the
+	// user set one; the line above describes what the sink runs with regardless of codec.
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+	{
+		if (preference.prerollMs[codec] != 0)
+		{
+			OA2DP_INFO(ctx, "Config", "%s pacing lead %u ms", CodecValueName(codec),
+					   preference.prerollMs[codec]);
+		}
+		if (preference.pauseGraceMs[codec] != 0)
+		{
+			OA2DP_INFO(ctx, "Config", "%s pause grace %u ms", CodecValueName(codec),
+					   preference.pauseGraceMs[codec]);
+		}
+	}
 }
 } // namespace
 

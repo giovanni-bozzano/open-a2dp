@@ -72,19 +72,23 @@ created by hand, in the same layout as a sink file.
 ```ini
 [general]
 codec = ldac
-prerollMs = 60
 
 [ldac]
 quality = high
 rate = 96000
 channels = 2
+prerollMs = 60
+pauseGraceMs = 3000
 ```
 
-`prerollMs` is ignored while aptX LL is the selected codec: LL forces the lead
-for its 2 ms record instead.
+`prerollMs` and `pauseGraceMs` live in a codec's own section because each codec
+keeps its own: its packet size and start cost decide which lead and grace fit it.
+The `prerollMs` stored for aptX LL is ignored while it is the selected codec: LL
+forces the lead for its 2 ms record instead.
 
 The file has one section per codec (`[sbc]`, `[aac]`, `[aptx]`, `[aptxhd]`,
-`[ldac]`, `[aptxll]`) plus `[general]`, and one `key = value` line under each.
+`[ldac]`, `[aptxll]`) plus `[general]` for the codec choice, and one `key = value` line
+under each.
 `#` starts a comment.
 
 | Rule | Behaviour |
@@ -102,8 +106,8 @@ endpoint is pinned to, where it would leave a stream with nothing to open.
 Another codec's entry is stored as asked and ignored until that codec is
 negotiated, so tuning a codec the sink is not running cannot fail.
 
-The tools write `[general]` and codec parameters through `SET_PREFERENCE`, and a
-codec's `rate`/`channels` through `SET_ENDPOINT_FORMAT`. The driver rewrites the
+The tools write the codec choice and each codec's parameters through `SET_PREFERENCE`,
+and a codec's `rate`/`channels` through `SET_ENDPOINT_FORMAT`. The driver rewrites the
 sink's file whenever either changes, so the file and the running driver agree.
 `OpenA2dpCtl reset` and the window's **Restore defaults** clear both. The
 settings themselves are listed in [Using OpenA2DP](../USING.md#settings).
@@ -116,7 +120,7 @@ settings themselves are listed in [Using OpenA2DP](../USING.md#settings).
 | A parameter that keeps the codec | SUSPEND to `Open`, RECONFIGURE with the selected SEP, START |
 | A parameter of a codec not running | Stored only; the running stream is untouched |
 | PCM format | The listed formats are rebuilt, the jack is reported unplugged briefly, Windows rebuilds the endpoint, and the new stream renegotiates |
-| Pacing lead | Resolved at the next `MediaStart`; the pacer, the service records and the presentation position all use it |
+| Pacing lead | Resolved for the starting codec at the next `MediaStart`; the pacer, the service records and the presentation position all use it |
 
 A refused RECONFIGURE, a refused suspend or an unknown sink configuration falls
 back to CLOSE and rediscovery.

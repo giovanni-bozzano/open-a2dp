@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 16;
+constexpr uint32_t kAbiVersion = 17;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -48,6 +48,9 @@ constexpr uint32_t kMediaMaxMtu = 2 * 768 + 14 + 12;
 // codec configuration before the media channel opens, and most sinks grant 895 bytes.
 constexpr uint32_t kMediaAssumedMtu = 895;
 constexpr uint32_t kMaxFramePayload = kMediaMaxMtu - static_cast<uint32_t>(Rtp::kHeaderSize);
+
+// One entry per codec, indexed by kCodec*: every per-codec setting has this many entries.
+constexpr uint32_t kCodecCount = 6; // kCodecSbc, kCodecAptx, kCodecAac, kCodecAptxLl, kCodecAptxHd, kCodecLdac
 
 // Real time sent ahead of the clock so the sink's jitter buffer fills before it runs dry.
 // The kernel paces SBC with it and the service's AAC pacing centres the encoder on it, so
@@ -403,10 +406,11 @@ struct Preference {
 	uint32_t sbcBlocks;        // 0 = driver default; 4, 8, 12 or 16 blocks per frame
 	uint32_t sbcSubbands;      // 0 = driver default; 4 or 8 subbands
 	uint32_t sbcAllocation;    // 0 = driver default; kSbcAllocation*
-	// Pacing lead in milliseconds: how far ahead of the media clock the stream is sent. 0 is
-	// kPrerollMs, otherwise kMinPrerollMs..kMaxPrerollMs. A shorter lead lowers latency by
-	// spending the sink's jitter margin.
-	uint32_t prerollMs;
+	// Pacing leads in milliseconds, indexed by kCodec*: how far ahead of the media clock that
+	// codec's stream is sent. 0 is kPrerollMs, otherwise kMinPrerollMs..kMaxPrerollMs. A
+	// shorter lead lowers latency by spending the sink's jitter margin; the lead a codec needs
+	// follows its packet size, so each codec keeps its own.
+	uint32_t prerollMs[kCodecCount];
 	// Most SBC frames one media packet carries: 0 fills the packet (the MTU decides), 1..15 caps
 	// it so a packet carries less audio (shorter packets, more of them). AAC and the aptX codecs
 	// send one access unit per packet and are unaffected.
@@ -414,10 +418,11 @@ struct Preference {
 	// LDAC encode quality: 0 = high (990 kbps), 1 = standard, 2 = mobile. The mode is not in
 	// the A2DP IE, so both ends stay in step without negotiating it.
 	uint32_t ldacQuality;
-	// How long a paused endpoint keeps its stream before it is suspended, in milliseconds: 0 is
-	// kPauseGraceMs, otherwise kMinPauseGraceMs..kMaxPauseGraceMs. A longer grace turns a short
-	// break into a resume of the running stream instead of a START.
-	uint32_t pauseGraceMs;
+	// How long a paused endpoint keeps each codec's stream before it is suspended, in
+	// milliseconds, indexed by kCodec*: 0 is kPauseGraceMs, otherwise
+	// kMinPauseGraceMs..kMaxPauseGraceMs. A longer grace turns a short break into a resume of
+	// the running stream instead of a START.
+	uint32_t pauseGraceMs[kCodecCount];
 };
 
 // The PCM format the render endpoint is pinned to, one entry per codec and indexed by
@@ -427,8 +432,6 @@ struct Preference {
 // pick, so a pinned format is offered alone: that is the only way the format the user wants is
 // the one the engine plays. An entry applies while its codec is the one in use, so pinning
 // 96 kHz for LDAC leaves SBC its own rate instead of making the two conflict.
-constexpr uint32_t kCodecCount = 6; // kCodecSbc, kCodecAptx, kCodecAac, kCodecAptxLl, kCodecAptxHd, kCodecLdac
-
 struct EndpointFormat {
 	uint32_t abiVersion;
 	uint32_t reserved;
@@ -503,10 +506,12 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 	{
 		return false;
 	}
-	if (preference.prerollMs != 0 &&
-		(preference.prerollMs < kMinPrerollMs || preference.prerollMs > kMaxPrerollMs))
+	for (const uint32_t preroll : preference.prerollMs)
 	{
-		return false;
+		if (preroll != 0 && (preroll < kMinPrerollMs || preroll > kMaxPrerollMs))
+		{
+			return false;
+		}
 	}
 	if (preference.sbcFramesPerPacket != 0 && (preference.sbcFramesPerPacket < kSbcMinFramesPerPacket ||
 												 preference.sbcFramesPerPacket > kSbcMaxFramesPerPacket))
@@ -517,10 +522,12 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 	{
 		return false;
 	}
-	if (preference.pauseGraceMs != 0 &&
-		(preference.pauseGraceMs < kMinPauseGraceMs || preference.pauseGraceMs > kMaxPauseGraceMs))
+	for (const uint32_t grace : preference.pauseGraceMs)
 	{
-		return false;
+		if (grace != 0 && (grace < kMinPauseGraceMs || grace > kMaxPauseGraceMs))
+		{
+			return false;
+		}
 	}
 	if ((preference.flags & kPreferenceForceCodec) == 0)
 	{
@@ -531,7 +538,7 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 		   preference.codec == kCodecLdac || preference.codec == kCodecAptxLl;
 }
 
-static_assert(sizeof(Preference) == 48, "Preference layout is part of the driver/CLI ABI");
+static_assert(sizeof(Preference) == 88, "Preference layout is part of the driver/CLI ABI");
 
 static_assert(sizeof(RegisterEncoderOut) == 32, "RegisterEncoderOut layout is part of the ABI");
 static_assert(sizeof(WaitEventOut) == 44, "WaitEventOut layout is part of the ABI");

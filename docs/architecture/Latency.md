@@ -16,7 +16,7 @@ Typical values below are for a 44.1 kHz stereo stream; 48 kHz scales by about
 | Windows engine buffer | The engine; bounded by bytes, not a packet count | 2 x 10 ms |
 | Driver copy granularity | `AudioTimer`, at the packet boundary or 10 ms, whichever is sooner | one packet, at most 10 ms |
 | PCM ring backlog | The lead plus the copy slack; the ring is sized by time at the widest format | under 10 ms |
-| Encoder pacing lead | `PrerollMs`, default 60 ms; aptX LL forces its own | 60 ms, or the stored value |
+| Encoder pacing lead | The running codec's `prerollMs`, default 60 ms; aptX LL forces its own | 60 ms, or that codec's stored value |
 | Packetization | Codec record size, SBC frames per packet | 10 to 23 ms |
 | Transport | Up to eight sends in flight per stream, never past the lead | link dependent |
 | Sink buffer | Not ours | 50 to 200 ms or more |
@@ -77,9 +77,9 @@ on a link that is gone.
 
 ### The lead is a setting with a floor
 
-`PrerollMs` is stored per sink and can be 20 to 200 ms. `MediaStart` resolves it
-once; the kernel pacer, the service pacing and the presentation position all use
-the same value.
+Each codec's `prerollMs` is stored per sink and can be 20 to 200 ms. `MediaStart`
+resolves the starting codec's entry once; the kernel pacer, the service pacing and
+the presentation position all use the same value.
 
 The lead has a floor of one access unit of the running codec plus the copy slack.
 Below that, a packet would be requested before the producer had time to fill it,
@@ -88,7 +88,7 @@ so every packet would be padded. At 44.1 kHz the floor is about 30 ms for aptX,
 raised, and the report says so.
 
 aptX LL is the exception: its record and sink buffer target are 2 ms, so the
-stored lead cannot describe the stream. `StartAptx` ignores `PrerollMs` and uses
+stored lead cannot describe the stream. `StartAptx` ignores the stored lead and uses
 the floor for a 2 ms record, 22 ms at 44.1 and 48 kHz. The report shows that
 value, and `--preroll` is refused while LL is the selected codec.
 

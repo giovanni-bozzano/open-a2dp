@@ -203,14 +203,14 @@ TEST(StatusReport_ShowsARaisedLead)
 	Ioctl::Status status = StreamingStatus();
 	status.pacingLeadMs = 45;
 	Ioctl::Preference preference = StreamingPreference();
-	preference.prerollMs = 20;
+	preference.prerollMs[Ioctl::kCodecAac] = 20;
 	const std::string report = Report(false, status, preference);
 	CHECK(Contains(report, "45 ms ahead of the media clock (raised from the stored 20 ms: one packet "
 							"does not fit in it)"));
 
 	// A stream at or above the stored lead is the plain line: nothing was overridden.
 	status.pacingLeadMs = 60;
-	preference.prerollMs = 0; // the stored default
+	preference.prerollMs[Ioctl::kCodecAac] = 0; // the stored default
 	const std::string asStored = Report(false, status, preference);
 	CHECK(Contains(asStored, "60 ms ahead of the media clock\n"));
 	CHECK(!Contains(asStored, "raised from"));
@@ -223,7 +223,7 @@ TEST(StatusReport_HidesTheStoredLeadForAptxLl)
 	Ioctl::Preference preference = StreamingPreference();
 	preference.flags = Ioctl::kPreferenceForceCodec;
 	preference.codec = Ioctl::kCodecAptxLl;
-	preference.prerollMs = 60;
+	preference.prerollMs[Ioctl::kCodecAptxLl] = 60;
 	const std::string report = Report(false, StreamingStatus(), preference);
 	CHECK(Contains(report, "preference      force aptX LL"));
 	CHECK(!Contains(report, "60 ms (stored)"));
@@ -235,8 +235,8 @@ TEST(StatusReport_ShowsTheStoredPauseGrace)
 {
 	Ioctl::Preference preference = StreamingPreference();
 	CHECK(!Contains(Report(false, StreamingStatus(), preference), "pause grace"));
-	preference.pauseGraceMs = 10000;
-	CHECK(Contains(Report(false, StreamingStatus(), preference), "pause grace     10000 ms (stored)"));
+	preference.pauseGraceMs[Ioctl::kCodecAac] = 10000;
+	CHECK(Contains(Report(false, StreamingStatus(), preference), "pause grace     10000 ms for AAC (stored)"));
 }
 
 TEST(StatusReport_ShowsWhatTheLatencyCost)

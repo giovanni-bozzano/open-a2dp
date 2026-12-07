@@ -445,11 +445,12 @@ measured delay and that number is the sink's buffering.
    N under 30 ms after 10 s, `pacing lead 60 ms ahead of the media clock`, `latency peak`
    above the lead by no more than one packet (SBC 20 ms, AAC 23 ms, aptX HD 10 ms) and flat,
    and `underruns 0 packets short of PCM` with `trimmed 0 B of PCM and 0 records`.
-3. Apply `--preroll 200` and play again: the lead term reads 200 and the total moves by
+3. Apply `codec sbc --preroll 200` and play again: the lead term reads 200 and the total moves by
    140 ms. The first `pacing lead` line after the stream starts confirms it took the setting.
-4. Apply `--preroll 20`: the total drops by 180 ms. This lead is under one packet plus margin,
+4. Apply `codec sbc --preroll 20`: the total drops by 180 ms. This lead is under one packet plus margin,
    so `underruns` may climb; record the number, T31 is what calibrates it.
-5. Repeat with `--preroll 60` on AAC and aptX (service running): same lines, same shape.
+5. Repeat with `codec aac --preroll 60` and `codec aptx --preroll 60` (service running): same
+   lines, same shape.
 6. Pause playback for a minute and leave it paused. The driver suspends the stream (`suspending
    stream, the endpoint paused`), and `underruns` stays where it was: a paused endpoint asks for
    no audio, so nothing counts as missing. Resume: `starting stream, the endpoint resumed`,
@@ -478,7 +479,7 @@ a direct cable and subtracted.
    shows `SBC underrun, <n> ms of silence ...` (kernel codec) or `<codec> underrun (<n> ms
    without a frame)` (service codecs) from that point on.
 3. Record the lowest lead with no growth over 2 minutes, listen for 30 s to confirm it is
-   clean, and store that as the sink's `Pacing lead`. That value is what a low-latency
+   clean, and store that as that codec's pacing lead. That value is what a low-latency
    profile for this sink model ships.
 4. With SBC also run the sweep at `--frames 4`: fewer frames per packet means more packets per
    second, so the safe lead can rise; record both numbers.

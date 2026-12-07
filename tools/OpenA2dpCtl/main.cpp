@@ -57,11 +57,11 @@ Commands:
             while an encoder service is registered, then SBC. --bitrate and
             --bitpool cap the AAC bitrate and the SBC bitpool; --blocks,
             --subbands and --allocation pin the SBC frame shape; --preroll shortens
-            the lead the stream is sent ahead of the clock and --frames caps how
-            many SBC frames one packet carries, which lowers latency while the sink
-            still buffers reliably; --pause-grace sets how long a paused stream
-            is kept before it is suspended, so a short break resumes without a
-            START; --ldac-quality picks LDAC's 990, 660 or
+            the lead that codec's stream is sent ahead of the clock and --frames
+            caps how many SBC frames one packet carries, which lowers latency while
+            the sink still buffers reliably; --pause-grace sets how long a paused
+            stream of that codec is kept before it is suspended, so a short break
+            resumes without a START; --ldac-quality picks LDAC's 990, 660 or
             330 kbps mode. 0 restores the driver default
             (--allocation default), and the sink's advertised limits still apply.
             Without a codec name the stored selection is kept and only the
@@ -107,15 +107,18 @@ Options:
   --ldac-quality <q>
                     LDAC mode for `codec`: high (990 kbps), standard (660) or
                     mobile (330). It is not negotiated, so both ends just use it.
-  --preroll <ms>    Pacing lead for `codec`, 0 (default, 60 ms) or 20..200.
+  --preroll <ms>    Pacing lead for the codec this command names (the codec in
+                    use when it names none), 0 (default, 60 ms) or 20..200.
                     aptX LL has a fixed lead and refuses this option.
-                    Every codec is sent this far ahead of the media clock; a
-                    shorter lead is less latency but less margin against the
-                    sink running dry.
+                    That codec's stream is sent this far ahead of the media
+                    clock; a shorter lead is less latency but less margin
+                    against the sink running dry.
   --pause-grace <ms>
-                    How long a paused stream is kept before it is suspended, 0
-                    (default, 3000 ms) or 1000..60000. A pause shorter than this
-                    resumes at once; a longer one pays for a START.
+                    How long a paused stream of the codec this command names (the
+                    codec in use when it names none) is kept before it is
+                    suspended, 0 (default, 3000 ms) or 1000..60000. A pause
+                    shorter than this resumes at once; a longer one pays for a
+                    START.
   --frames <n>      SBC frames per media packet for `codec`, 0 (fill the
                     packet) or 1..15. Fewer frames is a shorter packet, less
                     audio buffered per packet and more packets per second.
@@ -564,6 +567,15 @@ int CommandCodec(const std::vector<Device>& devices, const std::string& spec, co
 		return 1;
 	}
 	preference.abiVersion = Ioctl::kAbiVersion;
+	// A per-codec setting applies to the codec the command names, or to the one in use when it
+	// names none. The stored selection decides first; without one the stream's codec does.
+	Ioctl::Status before = {};
+	if (!ReadStatus(handle, before, error))
+	{
+		CloseHandle(handle);
+		std::fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
 	// No codec name keeps the stored selection.
 	if (codecArg == "auto")
 	{
@@ -585,7 +597,11 @@ int CommandCodec(const std::vector<Device>& devices, const std::string& spec, co
 	// that would be ignored is worse than refusing the combination.
 	const bool llSelected = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
 							preference.codec == Ioctl::kCodecAptxLl;
-	if (llSelected && overrides.hasPreroll)
+	const uint32_t targetCodec = llSelected ? Ioctl::kCodecAptxLl
+			: (preference.flags & Ioctl::kPreferenceForceCodec) != 0 ? preference.codec
+			: before.negotiatedCodec < Ioctl::kCodecCount ? before.negotiatedCodec
+			: Ioctl::kCodecSbc;
+	if (targetCodec == Ioctl::kCodecAptxLl && overrides.hasPreroll)
 	{
 		CloseHandle(handle);
 		std::fprintf(stderr, "aptX LL has a fixed pacing lead; --preroll does not apply to it. "
@@ -618,11 +634,11 @@ int CommandCodec(const std::vector<Device>& devices, const std::string& spec, co
 	}
 	if (overrides.hasPreroll)
 	{
-		preference.prerollMs = overrides.preroll;
+		preference.prerollMs[targetCodec] = overrides.preroll;
 	}
 	if (overrides.hasPauseGrace)
 	{
-		preference.pauseGraceMs = overrides.pauseGrace;
+		preference.pauseGraceMs[targetCodec] = overrides.pauseGrace;
 	}
 	if (overrides.hasFrames)
 	{

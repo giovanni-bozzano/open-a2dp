@@ -5,9 +5,11 @@
 // it is kernel-safe like every other header in this directory: no STL, no exceptions, no
 // allocation - the text is built into the caller's buffer and parsed in place.
 //
-//   version = 1              above the sections; another number is not this build's layout
-//   [general]                the codec choice and the pacing lead
-//   [sbc] [aac] [aptx] [aptxhd] [ldac]
+//   version = 2              above the sections; another number is not this build's layout
+//   [general]                the codec choice, which belongs to no codec alone
+//   [sbc] [aac] [aptx] [aptxhd] [ldac] [aptxll]
+//                            one per codec: its endpoint format, its stream settings and
+//                            its own parameters
 //
 // A `key = value` line holds one setting and `#` starts a comment. Only the values that differ
 // from the driver default are written, so a key the file leaves out keeps its default; a file
@@ -17,9 +19,9 @@
 
 namespace OpenA2dp::ConfigFile {
 
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 // Room the writer needs for every key it can write, with space to spare.
-constexpr size_t kMaxBytes = 1024;
+constexpr size_t kMaxBytes = 2048;
 constexpr size_t kMaxNameChars = 16;
 
 struct Settings
@@ -31,12 +33,24 @@ struct Settings
 // The ABI fields are not settings, so they do not count as a difference.
 constexpr bool SamePreference(const Ioctl::Preference& first, const Ioctl::Preference& second) noexcept
 {
-	return first.flags == second.flags && first.codec == second.codec &&
-		   first.aacBitrate == second.aacBitrate && first.sbcBitpool == second.sbcBitpool &&
-		   first.sbcBlocks == second.sbcBlocks && first.sbcSubbands == second.sbcSubbands &&
-		   first.sbcAllocation == second.sbcAllocation && first.prerollMs == second.prerollMs &&
-		   first.sbcFramesPerPacket == second.sbcFramesPerPacket &&
-		   first.ldacQuality == second.ldacQuality && first.pauseGraceMs == second.pauseGraceMs;
+	if (first.flags != second.flags || first.codec != second.codec ||
+		first.aacBitrate != second.aacBitrate || first.sbcBitpool != second.sbcBitpool ||
+		first.sbcBlocks != second.sbcBlocks || first.sbcSubbands != second.sbcSubbands ||
+		first.sbcAllocation != second.sbcAllocation ||
+		first.sbcFramesPerPacket != second.sbcFramesPerPacket ||
+		first.ldacQuality != second.ldacQuality)
+	{
+		return false;
+	}
+	for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
+	{
+		if (first.prerollMs[codec] != second.prerollMs[codec] ||
+			first.pauseGraceMs[codec] != second.pauseGraceMs[codec])
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 constexpr bool SameEndpointFormat(const Ioctl::EndpointFormat& first,
@@ -277,23 +291,24 @@ inline bool ApplyValue(const char* section, size_t sectionLength, const char* ke
 			preference.codec = codec < 0 ? Ioctl::kCodecSbc : static_cast<uint32_t>(codec);
 			return true;
 		}
-		if (KeyIs(key, keyLength, "prerollMs"))
-		{
-			return ReadNumber(value, valueLength, preference.prerollMs);
-		}
-		if (KeyIs(key, keyLength, "pauseGraceMs"))
-		{
-			return ReadNumber(value, valueLength, preference.pauseGraceMs);
-		}
 		return true;
 	}
 
-	// A codec section names its codec once: rate and channels are that codec's own entry, and
-	// the parameters below exist only where the codec has such a setting.
+	// A codec section names its codec once: rate and channels are that codec's own entry, its
+	// stream settings are the lead and the grace, and the parameters below exist only where
+	// the codec has such a setting.
 	const int codec = CodecFromName(section, sectionLength);
 	if (codec < 0)
 	{
 		return true;
+	}
+	if (KeyIs(key, keyLength, "prerollMs"))
+	{
+		return ReadNumber(value, valueLength, preference.prerollMs[codec]);
+	}
+	if (KeyIs(key, keyLength, "pauseGraceMs"))
+	{
+		return ReadNumber(value, valueLength, preference.pauseGraceMs[codec]);
 	}
 	if (KeyIs(key, keyLength, "rate"))
 	{
@@ -367,31 +382,18 @@ inline size_t Write(const Settings& settings, char* text, size_t capacity) noexc
 	Detail::Writer writer{text, capacity};
 	writer.String("# OpenA2DP settings for this sink. Delete the file to return the driver defaults.\r\n"
 				  "# Only what differs from the driver default is written; a key that is missing keeps its\r\n"
-				  "# default. One section per codec, plus [general] for what is not a codec's own setting.\r\n"
+				  "# default. One section per codec, plus [general] for the codec choice.\r\n"
 				  "version = ");
 	writer.Number(kVersion);
 	writer.String("\r\n\r\n");
 
-	// [general] holds what belongs to the sink rather than to one codec.
+	// [general] holds the choice between codecs, which belongs to no codec alone.
 	size_t start = writer.length;
 	writer.String("[general]\r\n");
 	if ((preference.flags & Ioctl::kPreferenceForceCodec) != 0)
 	{
 		writer.String("# auto, sbc, aac, aptx, aptxhd or ldac\r\ncodec = ");
 		writer.String(Detail::CodecName(preference.codec));
-		writer.String("\r\n");
-	}
-	if (preference.prerollMs != 0)
-	{
-		writer.String("# How far ahead of the media clock the stream is sent, in milliseconds.\r\nprerollMs = ");
-		writer.Number(preference.prerollMs);
-		writer.String("\r\n");
-	}
-	if (preference.pauseGraceMs != 0)
-	{
-		writer.String("# How long a paused stream is kept before it is suspended, in milliseconds.\r\n"
-					  "pauseGraceMs = ");
-		writer.Number(preference.pauseGraceMs);
 		writer.String("\r\n");
 	}
 	Detail::CloseSection(writer, start);
@@ -415,6 +417,16 @@ inline size_t Write(const Settings& settings, char* text, size_t capacity) noexc
 		start = writer.length;
 		writer.String(section.name);
 		Detail::WriteFormat(writer, format.sampleRate[section.codec], format.channels[section.codec]);
+		// The lead and the grace describe this codec's stream, so they live in its section: a
+		// value that is right for one packet size or start cost need not be right for another.
+		if (preference.prerollMs[section.codec] != 0)
+		{
+			writer.Key("prerollMs = ", preference.prerollMs[section.codec]);
+		}
+		if (preference.pauseGraceMs[section.codec] != 0)
+		{
+			writer.Key("pauseGraceMs = ", preference.pauseGraceMs[section.codec]);
+		}
 		switch (section.codec)
 		{
 		case Ioctl::kCodecSbc:

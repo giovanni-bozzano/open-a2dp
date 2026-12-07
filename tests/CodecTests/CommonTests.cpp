@@ -191,30 +191,34 @@ TEST(Ioctl_PreferenceValidation)
 
 	// The pacing lead is stored in the same preference: 0 keeps the default, and anything
 	// outside the range the sink could survive would be a glitch profile.
-	preference.prerollMs = Ioctl::kMinPrerollMs;
+	preference.prerollMs[Ioctl::kCodecSbc] = Ioctl::kMinPrerollMs;
 	CHECK(Ioctl::ValidPreference(preference));
-	CHECK_EQ(Ioctl::EffectivePrerollMs(preference.prerollMs), Ioctl::kMinPrerollMs);
-	preference.prerollMs = Ioctl::kMaxPrerollMs;
+	CHECK_EQ(Ioctl::EffectivePrerollMs(preference.prerollMs[Ioctl::kCodecSbc]), Ioctl::kMinPrerollMs);
+	preference.prerollMs[Ioctl::kCodecSbc] = Ioctl::kMaxPrerollMs;
 	CHECK(Ioctl::ValidPreference(preference));
-	preference.prerollMs = Ioctl::kMinPrerollMs - 1;
+	preference.prerollMs[Ioctl::kCodecSbc] = Ioctl::kMinPrerollMs - 1;
 	CHECK(!Ioctl::ValidPreference(preference));
-	preference.prerollMs = Ioctl::kMaxPrerollMs + 1;
+	preference.prerollMs[Ioctl::kCodecSbc] = Ioctl::kMaxPrerollMs + 1;
 	CHECK(!Ioctl::ValidPreference(preference));
-	preference.prerollMs = 0;
+	// Every codec's entry is checked, not only the one the stream runs.
+	preference.prerollMs[Ioctl::kCodecSbc] = 0;
+	preference.prerollMs[Ioctl::kCodecLdac] = Ioctl::kMaxPrerollMs + 1;
+	CHECK(!Ioctl::ValidPreference(preference));
+	preference.prerollMs[Ioctl::kCodecLdac] = 0;
 	CHECK(Ioctl::ValidPreference(preference));
 	CHECK_EQ(Ioctl::EffectivePrerollMs(0), Ioctl::kPrerollMs);
 
 	// The pause grace is the other stored duration: 0 keeps the default and the range is what a
 	// sink is asked to hold a silent stream open for.
-	preference.pauseGraceMs = Ioctl::kMinPauseGraceMs;
+	preference.pauseGraceMs[Ioctl::kCodecAac] = Ioctl::kMinPauseGraceMs;
 	CHECK(Ioctl::ValidPreference(preference));
-	preference.pauseGraceMs = Ioctl::kMaxPauseGraceMs;
+	preference.pauseGraceMs[Ioctl::kCodecAac] = Ioctl::kMaxPauseGraceMs;
 	CHECK(Ioctl::ValidPreference(preference));
-	preference.pauseGraceMs = Ioctl::kMinPauseGraceMs - 1;
+	preference.pauseGraceMs[Ioctl::kCodecAac] = Ioctl::kMinPauseGraceMs - 1;
 	CHECK(!Ioctl::ValidPreference(preference));
-	preference.pauseGraceMs = Ioctl::kMaxPauseGraceMs + 1;
+	preference.pauseGraceMs[Ioctl::kCodecAac] = Ioctl::kMaxPauseGraceMs + 1;
 	CHECK(!Ioctl::ValidPreference(preference));
-	preference.pauseGraceMs = 0;
+	preference.pauseGraceMs[Ioctl::kCodecAac] = 0;
 	CHECK(Ioctl::ValidPreference(preference));
 	CHECK_EQ(Ioctl::EffectivePauseGraceMs(0), Ioctl::kPauseGraceMs);
 
