@@ -38,13 +38,15 @@ constexpr ULONGLONG MediaStopLockLimit = MediaStopLockLimitMs * 10000ull;
 // the endpoint edge starts again instead.
 constexpr ULONGLONG ServiceSilenceLimit = 1000ull * 10000ull;
 
-// Bytes one media packet can carry after the RTP header, or 0 before a channel MTU is known.
-// Without the guard the subtraction wraps and the packet is sized for a link that is not there.
-inline size_t MediaPayloadCapacity(const DEVICE_CONTEXT* ctx) noexcept
+// Bytes one SBC packet carries after the RTP header, or 0 before a channel MTU is known. Without
+// the guard the subtraction wraps and the packet is sized for a link that is not there. SBC stays
+// at the packet the assumed MTU gives even on a link that grants more: its bitrate is the
+// bitpool's, so a longer packet buys nothing, while it lengthens the unit the pacer waits for and
+// eats the PCM ring's slack until ordinary send jitter trims audio.
+inline size_t SbcPayloadCapacity(const DEVICE_CONTEXT* ctx) noexcept
 {
-	return ctx->MediaOutMtu > Rtp::kHeaderSize
-		? static_cast<size_t>(ctx->MediaOutMtu) - Rtp::kHeaderSize
-		: 0;
+	const USHORT mtu = ctx->MediaOutMtu < MediaAssumedMtu ? ctx->MediaOutMtu : MediaAssumedMtu;
+	return mtu > Rtp::kHeaderSize ? static_cast<size_t>(mtu) - Rtp::kHeaderSize : 0;
 }
 
 // MediaActive gates runs from the timer, the audio copy and the send completions, all of which

@@ -113,7 +113,8 @@ The sequence advances per packet; the timestamp advances by the PCM samples the
 packet covers. One packet is in flight at a time per stream.
 
 - SBC adds a one-byte payload header carrying the frame count, then whole frames.
-  The packet is filled up to the media MTU unless the stored frames-per-packet
+
+
   cap is lower.
 - AAC carries exactly one LATM `AudioMuxElement` per packet, with the stream
   configuration inline. Records are never fragmented.
@@ -129,7 +130,8 @@ packet covers. One packet is in flight at a time per stream.
 
 The driver accepts a media MTU of up to 1562 bytes: the largest AAC access unit the
 standard allows, with its LATM and RTP headers, so at that MTU no frame is too
-large and AAC runs at 320 kbps at every rate; a larger MTU would only lengthen SBC
+
+
 packets. Below it, the AAC bitrate is the highest whose largest frame fits one
 packet. The Media Foundation encoder banks bits in quiet passages and spends them on
 the next loud onset, so that frame is 230 to 500 bytes over the average; the

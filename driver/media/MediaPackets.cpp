@@ -125,7 +125,7 @@ ULONG BuildSbcPacket(DEVICE_CONTEXT* ctx, uint32_t dueSamples, uint32_t& samples
 	// A stored cap shortens the packet: less audio buffered per packet, at the cost of more
 	// packets per second. 0 keeps the MTU's fill.
 	const size_t frameCount =
-		SbcFixed::FramesPerPacket(p, MediaPayloadCapacity(ctx), ctx->SbcFramesPerPacket);
+		SbcFixed::FramesPerPacket(p, SbcPayloadCapacity(ctx), ctx->SbcFramesPerPacket);
 	if (frameCount == 0)
 	{
 		return 0;

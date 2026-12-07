@@ -18,7 +18,7 @@ uint32_t SbcPacketSamples(DEVICE_CONTEXT* ctx)
 {
 	const SbcFixed::Params& params = ctx->Encoder.GetParams();
 	const size_t frames =
-		SbcFixed::FramesPerPacket(params, MediaPayloadCapacity(ctx), ctx->SbcFramesPerPacket);
+		SbcFixed::FramesPerPacket(params, SbcPayloadCapacity(ctx), ctx->SbcFramesPerPacket);
 	return static_cast<uint32_t>(frames * params.SamplesPerFrame());
 }
 

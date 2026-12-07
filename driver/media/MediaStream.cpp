@@ -173,7 +173,7 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 		}
 	}
 	const ULONG packetBytes = static_cast<ULONG>(SbcFixed::FramesPerPacket(params,
-		MediaPayloadCapacity(ctx), ctx->SbcFramesPerPacket) * params.SamplesPerFrame() *
+		SbcPayloadCapacity(ctx), ctx->SbcFramesPerPacket) * params.SamplesPerFrame() *
 		pin.bytesPerFrame);
 	InterlockedExchange(&ctx->MediaPacketPcmBytes, static_cast<LONG>(packetBytes));
 	InterlockedExchange(&ctx->StreamFault, 0);

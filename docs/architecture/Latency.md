@@ -131,11 +131,13 @@ trimmed away, so the stall costs one gap instead of a gap plus an encode.
 
 ### Let packetization be a choice
 
-SBC normally fills the media MTU. `--frames` caps how many frames one packet
-carries: one frame is 2.9 ms, four frames 11.6 ms, a full packet about 20 ms.
-Fewer frames means more packets per second, which trades transport headroom for
-latency. AAC and both aptX codecs carry one access unit per packet and are already
-at their shortest. LDAC's record is its encoder packet.
+SBC normally fills the media MTU, up to the 895 bytes most sinks grant even when
+a sink grants more: a longer SBC packet buys no bitrate and only eats the PCM
+ring's slack. `--frames` caps how many frames one packet carries: one frame is
+2.9 ms, four frames 11.6 ms, a full packet about 20 ms. Fewer frames means more
+packets per second, which trades transport headroom for latency. AAC and both
+aptX codecs carry one access unit per packet and are already at their shortest.
+LDAC's record is its encoder packet.
 
 ## What needs a sink
 
