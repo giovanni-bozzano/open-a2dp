@@ -350,6 +350,54 @@ TEST(LatencyBudget_UnderrunOnlyCountsDueAudio)
 	CHECK_EQ(UnderrunSamples(64, 0), uint32_t{0});
 }
 
+// A pacer that runs dry: every packet it padded with missing PCM inside the window the clock
+// asked for is measured, and the count stops as soon as the ring supplies audio again. An empty
+// ring alone is not an underrun - until one unit plus the copy slack is due, the packet waits for
+// the next copy tick - so this is the rule CountSbcUnderrun and the service's silenceSamples
+// follow, not a plain short-read count.
+TEST(LatencyBudget_AStallIsMeasuredUntilAudioReturns)
+{
+	using namespace LatencyBudget;
+	constexpr uint32_t kRate = 44100;
+	constexpr uint32_t kUnit = 7 * 128; // one SBC packet
+	uint64_t sent = 0;
+	uint64_t measured = 0;
+	uint32_t packets = 0;
+	uint64_t measuredAtRecovery = 0;
+	bool recovered = false;
+	for (uint32_t ms = 10; ms <= 600; ms += 10)
+	{
+		// The ring is empty for the first 300 ms, then every packet has its unit of PCM.
+		const bool dry = ms <= 300;
+		if (!dry && !recovered)
+		{
+			recovered = true;
+			measuredAtRecovery = measured;
+		}
+		const uint64_t target = static_cast<uint64_t>(kRate) * ms / 1000;
+		const uint64_t due = target - sent;
+		if (due < kUnit)
+		{
+			continue; // no whole unit due: nothing to build and nothing to measure
+		}
+		if (!UnitReady(dry ? 0 : due, kUnit, due, kRate))
+		{
+			continue; // a copy tick short: wait instead of counting a gap
+		}
+		const uint32_t silent = dry ? kUnit : 0;
+		measured += UnderrunSamples(silent, static_cast<uint32_t>(due));
+		++packets;
+		sent += kUnit;
+	}
+
+	CHECK(packets > 0);
+	CHECK(recovered);
+	CHECK(measuredAtRecovery > 0);
+	// Whole packets were padded while the ring was dry, and nothing was measured after it was not.
+	CHECK_EQ(measuredAtRecovery % kUnit, uint64_t{0});
+	CHECK_EQ(measured, measuredAtRecovery);
+}
+
 // A stream (re)starts its lead as silence in front of the buffered audio, so that audio runs
 // straight into live audio instead of being followed by padding, and never owes the sink more
 // than the lead or the buffered audio: what the clock asks for beyond that is skipped.

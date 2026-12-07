@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include <OpenA2dp/LatencyBudget.h>
 #include <OpenA2dp/PcmBacklog.h>
 
 #include <cstring>
@@ -26,12 +27,14 @@ struct TestRing {
 };
 
 // Fills the ring with `frames` frames whose first byte counts up, so what survived a trim is
-// identifiable.
-void FillFrames(TestRing& ring, uint32_t frames)
+// identifiable. `frameBytes` is the depth the endpoint runs at: eight for 24-in-32, four for
+// 16-bit.
+void FillFrames(TestRing& ring, uint32_t frames, uint32_t frameBytes = kFrameBytes)
 {
-	std::vector<uint8_t> pcm(frames * kFrameBytes);
-	for (uint32_t i = 0; i < pcm.size(); ++i) {
-		pcm[i] = static_cast<uint8_t>(i / kFrameBytes);
+	std::vector<uint8_t> pcm(frames * frameBytes);
+	for (uint32_t i = 0; i < pcm.size(); ++i)
+	{
+		pcm[i] = static_cast<uint8_t>(i / frameBytes);
 	}
 	REQUIRE(ring.view.Write(pcm.data(), static_cast<uint32_t>(pcm.size())));
 }
@@ -39,11 +42,36 @@ void FillFrames(TestRing& ring, uint32_t frames)
 uint32_t FirstFrameIndex(TestRing& ring)
 {
 	uint8_t first = 0;
-	if (!ring.view.Peek(&first, 1)) {
+	if (!ring.view.Peek(&first, 1))
+	{
 		return 0xFFFFFFFFu; // empty ring: never equal to a frame index a test expects
 	}
 	return first;
 }
+
+// The measurement a copy tick makes (CopyConsumedLocked): the limit and the target come from the
+// pacing lead, a backlog has to persist for two observations, and only the bytes Trim actually
+// drops are what status.pcmTrimmedBytes counts.
+struct CopyTrimMeter
+{
+	uint64_t trimmedBytes = 0;
+	uint32_t strikes = 0;
+
+	uint32_t Observe(RingBufferView& ring, uint32_t rate, uint32_t frameBytes, uint32_t leadMs)
+	{
+		const uint32_t limit = PcmBacklog::LimitBytes(
+			rate, frameBytes, LatencyBudget::RingLimitMs(leadMs, LatencyBudget::kPcmSlackMs));
+		const uint32_t target = PcmBacklog::LimitBytes(
+			rate, frameBytes, LatencyBudget::TrimTargetMs(leadMs, LatencyBudget::kPcmSlackMs));
+		if (!LatencyBudget::TrimNow(PcmBacklog::OverLimit(ring, limit, frameBytes), strikes))
+		{
+			return 0;
+		}
+		const uint32_t dropped = PcmBacklog::Trim(ring, target, frameBytes);
+		trimmedBytes += dropped;
+		return dropped;
+	}
+};
 
 } // namespace
 
@@ -151,4 +179,90 @@ TEST(PcmBacklog_TrimsAcrossTheRingWrap)
 	CHECK_EQ(dropped, uint32_t{280});
 	CHECK_EQ(ring.view.ReadableBytes(), uint32_t{120});
 	CHECK_EQ(FirstFrameIndex(ring), uint32_t{70});
+}
+
+// A stream that keeps its ring at the lead is never trimmed, so status.pcmTrimmedBytes stays zero
+// at either depth. That is the number a clean session reports, and the reason a trim that does
+// appear is a fault rather than the pacing itself.
+TEST(PcmBacklog_HealthyRingIsNeverMeasured)
+{
+	const uint32_t depths[] = {4, 8}; // 16-bit, then 24-in-32
+	for (const uint32_t frameBytes : depths)
+	{
+		TestRing ring(256 * 1024);
+		constexpr uint32_t kLeadMs = 60;
+		const uint32_t lead = PcmBacklog::LimitBytes(kSampleRate, frameBytes, kLeadMs);
+		REQUIRE(lead % frameBytes == 0);
+		FillFrames(ring, lead / frameBytes, frameBytes);
+
+		CopyTrimMeter meter;
+		for (uint32_t tick = 0; tick < 100; ++tick)
+		{
+			CHECK_EQ(meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs), uint32_t{0});
+		}
+		CHECK_EQ(meter.trimmedBytes, uint64_t{0});
+		CHECK_EQ(ring.view.ReadableBytes(), lead);
+	}
+}
+
+// A backlog past the limit that persists is dropped back to the lead and measured in full, at
+// both depths: the count is the bytes Trim removed, which is what status reports and what the
+// listener heard as one gap. It accumulates across stalls, like the other lifetime counters.
+TEST(PcmBacklog_APersistentStallIsMeasured)
+{
+	const uint32_t depths[] = {4, 8};
+	for (const uint32_t frameBytes : depths)
+	{
+		TestRing ring(256 * 1024);
+		constexpr uint32_t kLeadMs = 60;
+		constexpr uint32_t kBacklogMs = 140;
+		const uint32_t buffered =
+			PcmBacklog::LimitBytes(kSampleRate, frameBytes, kLeadMs + kBacklogMs);
+		REQUIRE(buffered % frameBytes == 0);
+		FillFrames(ring, buffered / frameBytes, frameBytes);
+		const uint32_t before = ring.view.ReadableBytes();
+
+		CopyTrimMeter meter;
+		// The first tick over the limit is a wobble: nothing is dropped, nothing is counted.
+		CHECK_EQ(meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs), uint32_t{0});
+		CHECK_EQ(meter.trimmedBytes, uint64_t{0});
+		// The second one is the stall, and it drops the whole excess.
+		const uint32_t dropped = meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs);
+		CHECK_EQ(dropped, before - PcmBacklog::LimitBytes(kSampleRate, frameBytes, kLeadMs));
+		CHECK_EQ(meter.trimmedBytes, static_cast<uint64_t>(dropped));
+		// Dropped back to the lead, so the next tick has nothing left to measure.
+		CHECK_EQ(meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs), uint32_t{0});
+		CHECK_EQ(meter.trimmedBytes, static_cast<uint64_t>(dropped));
+
+		// A second stall measures its own excess on top of the first one.
+		FillFrames(ring, kBacklogMs * kSampleRate / 1000, frameBytes);
+		CHECK_EQ(meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs), uint32_t{0});
+		CHECK_EQ(meter.Observe(ring.view, kSampleRate, frameBytes, kLeadMs), dropped);
+		CHECK_EQ(meter.trimmedBytes, static_cast<uint64_t>(dropped) * 2);
+	}
+}
+
+// One tick over the limit is the pacer sitting between packets, not a stall: it costs neither a
+// gap nor a count. The strike count starts over once the ring is back under the limit, or two
+// unrelated wobbles would add up to a trim.
+TEST(PcmBacklog_OneOverLimitTickIsNotMeasured)
+{
+	constexpr uint32_t kFrameBytes8 = 8; // 24-in-32 stereo
+	constexpr uint32_t kLeadMs = 60;
+	TestRing ring(256 * 1024);
+	const uint32_t limit = PcmBacklog::LimitBytes(
+		kSampleRate, kFrameBytes8, LatencyBudget::RingLimitMs(kLeadMs, LatencyBudget::kPcmSlackMs));
+	const uint32_t lead = PcmBacklog::LimitBytes(kSampleRate, kFrameBytes8, kLeadMs);
+	const uint32_t wobble = kSampleRate * 30 / 1000; // 30 ms: past the slack, short of a stall
+	FillFrames(ring, (limit + wobble * kFrameBytes8) / kFrameBytes8, kFrameBytes8);
+
+	CopyTrimMeter meter;
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	// Back to the lead: the excess is gone, so its strike count is too.
+	ring.view.Discard(ring.view.ReadableBytes() - lead);
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	// Another single tick over is still the first observation of its own excess.
+	FillFrames(ring, wobble, kFrameBytes8);
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	CHECK_EQ(meter.trimmedBytes, uint64_t{0});
 }
