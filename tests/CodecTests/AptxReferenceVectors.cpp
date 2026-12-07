@@ -286,31 +286,42 @@ TEST(AptxHd_ReferenceCodewordVector)
 	const std::vector<uint8_t> frames = EncodeSequence(*encoder, HdPcm());
 	REQUIRE(frames.size() == kFrames * AptxHd::kFrameBytes);
 
-	// Three bytes per channel per frame: the 24-bit path's own codewords.
+	// Three bytes per channel per frame: the 24-bit path's own codewords. Pinned once the aptX
+	// HD encoder ran its own code: while the two vendored drops shared function names it ran
+	// classic aptX functions, and the vector then pinned was that mix.
 	CheckPinned(frames, kPinnedFrames * AptxHd::kFrameBytes,
 			""
-			"004FBF004FBF00D80000D80000F1BF00380000B7BF002FBF004E400057C00069"
-			"C000B1C000913F00883F0057400077C000893F0088BF0074C000764000483F00"
-			"8A3F00544000564000B54000B74000B7C000763F0074C0007440004F3F00AA3F",
+			"73BEFF73BEFFF78000F78000FC0000FFFE008C3C7D8C3E8D8BC1718B8F757B31"
+			"037BC72C743F2E7446FF83C0FF8BBD04743F0074448A9BC2FF8BDEF575250664"
+			"4106BBC0F59BC304D1BB9E232922FCB3300840DCF9168C8D4E946AF0B0C5B528",
 			"aptX HD");
-	CheckHash(frames, "78CE5C75E7875D7F", "aptX HD");
+	CheckHash(frames, "C753F5417E6ED16B", "aptX HD");
 }
 
 TEST(AptxHd_ReferenceCodewordsIgnoreTheLowByte)
 {
-	// The vector is for 24-in-32: setting the low byte (which is not sample data) must not move a
-	// single codeword, or the widening would be reading bits the format does not carry.
-	std::vector<uint8_t> pcm = HdPcm();
-	REQUIRE(pcm.size() >= 4);
-	for (size_t i = 3; i < pcm.size(); i += 4) {
-		pcm[i] = 0xEF;
+	// The vector is for 24-in-32, left-justified: the low byte of each little-endian word is not
+	// sample data, so setting it must not move a single codeword, or the widening would be reading
+	// bits the format does not carry. The top byte is sample data and must move them, or the check
+	// could pass on an encoder that ignores its input.
+	std::vector<uint8_t> padded = HdPcm();
+	std::vector<uint8_t> louder = HdPcm();
+	REQUIRE(padded.size() >= 4);
+	for (size_t i = 0; i < padded.size(); i += 4) {
+		padded[i] = 0xEF;
+		louder[i + 3] ^= 0x40;
 	}
 	auto clean = HdEncoder(AptxHd::kSampleRate48000 | AptxHd::kChannelStereo);
 	auto dirty = HdEncoder(AptxHd::kSampleRate48000 | AptxHd::kChannelStereo);
+	auto changed = HdEncoder(AptxHd::kSampleRate48000 | AptxHd::kChannelStereo);
 	REQUIRE(clean != nullptr);
 	REQUIRE(dirty != nullptr);
+	REQUIRE(changed != nullptr);
 	const std::vector<uint8_t> one = EncodeSequence(*clean, HdPcm());
-	const std::vector<uint8_t> other = EncodeSequence(*dirty, pcm);
+	const std::vector<uint8_t> other = EncodeSequence(*dirty, padded);
+	const std::vector<uint8_t> moved = EncodeSequence(*changed, louder);
 	REQUIRE(one.size() == other.size());
+	REQUIRE(one.size() == moved.size());
 	CHECK(std::memcmp(one.data(), other.data(), one.size()) == 0);
+	CHECK(std::memcmp(one.data(), moved.data(), one.size()) != 0);
 }
