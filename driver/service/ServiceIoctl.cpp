@@ -273,6 +273,9 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		{
 			out->listedFormats += (listed & (1u << bit)) != 0 ? 1 : 0;
 		}
+		out->listedFormatMask = listed;
+		out->firstListedFormat =
+			ctx->FirstListedIndex < AudioRenderFormatCount ? ctx->FirstListedIndex : 0;
 		out->refusedStreams = static_cast<uint32_t>(InterlockedCompareExchange(&ctx->RefusedStreams, 0, 0));
 		const ULONGLONG refused =
 			static_cast<ULONGLONG>(InterlockedCompareExchange64(&ctx->RefusedFormat, 0, 0));
@@ -297,6 +300,13 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			out->frameBufferedBytes = RingBufferView(ctx->FrameRingHeader, ctx->FrameRingData).ReadableBytes();
 		}
 		out->frameCapacity = Ioctl::kFrameRingBytes;
+		// What the transport holds now. The slots are the driver's own, so this is the same
+		// set of sends the completion work item reaps; an idle endpoint reports zero.
+		out->packetsInFlight = 0;
+		for (ULONG slot = 0; slot < MediaSendSlots; ++slot)
+		{
+			out->packetsInFlight += L2capSendIdle(&ctx->MediaSend[slot]) ? 0u : 1u;
+		}
 		out->packetsSent = ctx->PacketsSent;
 		out->framesDropped = static_cast<uint64_t>(InterlockedCompareExchange64(&ctx->FramesDropped, 0, 0));
 		out->underruns = static_cast<uint64_t>(InterlockedCompareExchange64(&ctx->Underruns, 0, 0));

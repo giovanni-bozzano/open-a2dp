@@ -59,29 +59,27 @@ inline constexpr USHORT MediaAssumedMtu = static_cast<USHORT>(OpenA2dp::Ioctl::k
 inline constexpr ULONG AudioSampleRate = 44100;
 inline constexpr USHORT AudioChannels = 2;
 inline constexpr USHORT AudioBytesPerFrame = AudioChannels * sizeof(INT16);
-inline constexpr ULONG AudioRenderRates[] = {44100, 48000, 88200, 96000, 32000, 16000};
-inline constexpr ULONG AudioRenderRateCount = ARRAYSIZE(AudioRenderRates);
-inline constexpr USHORT AudioRenderChannels[] = {2, 1};
-inline constexpr ULONG AudioRenderChannelCount = ARRAYSIZE(AudioRenderChannels);
-// Valid bits per sample. 24 is offered as 24-in-32, the Windows convention: a 32-bit
-// container with the valid bits left-justified and the low byte zero, so the ring always
-// holds whole samples. Only an encoder that takes 24-bit input lists those formats.
-inline constexpr USHORT AudioRenderValidBits[] = {16, 24};
-inline constexpr ULONG AudioRenderDepthCount = ARRAYSIZE(AudioRenderValidBits);
-// Index layout: rate major, then channel count, then depth (the fastest-varying).
-inline constexpr ULONG AudioRenderFormatsPerRate = AudioRenderChannelCount * AudioRenderDepthCount;
-inline constexpr ULONG AudioRenderFormatCount = AudioRenderRateCount * AudioRenderFormatsPerRate;
+// The table itself lives in the ABI header, because Status reports the listed formats as a
+// bit per entry and the tools decode that mask with the same table. 24 is offered as 24-in-32,
+// the Windows convention: a 32-bit container with the valid bits left-justified and the low
+// byte zero, so the ring always holds whole samples. Only an encoder that takes 24-bit input
+// lists those depth entries.
+inline constexpr ULONG AudioRenderRateCount = OpenA2dp::Ioctl::kEndpointRateCount;
+inline constexpr ULONG AudioRenderChannelCount = OpenA2dp::Ioctl::kRenderChannelCount;
+inline constexpr ULONG AudioRenderDepthCount = OpenA2dp::Ioctl::kRenderDepthCount;
+inline constexpr ULONG AudioRenderFormatsPerRate = OpenA2dp::Ioctl::kRenderFormatsPerRate;
+inline constexpr ULONG AudioRenderFormatCount = OpenA2dp::Ioctl::kRenderFormatCount;
 constexpr ULONG AudioRenderRateAt(ULONG index)
 {
-	return AudioRenderRates[index / AudioRenderFormatsPerRate];
+	return OpenA2dp::Ioctl::RenderFormatRate(index);
 }
 constexpr USHORT AudioRenderChannelsAt(ULONG index)
 {
-	return AudioRenderChannels[(index / AudioRenderDepthCount) % AudioRenderChannelCount];
+	return static_cast<USHORT>(OpenA2dp::Ioctl::RenderFormatChannels(index));
 }
 constexpr USHORT AudioRenderValidBitsAt(ULONG index)
 {
-	return AudioRenderValidBits[index % AudioRenderDepthCount];
+	return static_cast<USHORT>(OpenA2dp::Ioctl::RenderFormatValidBits(index));
 }
 // Bytes one sample occupies in the stream: 24 valid bits travel in a 32-bit container.
 constexpr USHORT AudioRenderSampleBytes(USHORT validBits)
@@ -230,7 +228,7 @@ struct SEND_SLOT
 // only after tens of milliseconds - two 15 ms aptX records per 50 ms round trip fell behind and
 // trimmed. How far ahead the packets run is still the pacing lead, because neither pacer builds a
 // packet past it.
-inline constexpr ULONG MediaSendSlots = 8;
+inline constexpr ULONG MediaSendSlots = OpenA2dp::Ioctl::kMediaSendSlots;
 
 struct SIGNAL_PACKET
 {

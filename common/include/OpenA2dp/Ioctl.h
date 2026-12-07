@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 17;
+constexpr uint32_t kAbiVersion = 18;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -47,6 +47,10 @@ constexpr uint32_t kMediaMaxMtu = 2 * 768 + 14 + 12;
 // The media MTU a configuration is chosen for until the channel reports its own: AVDTP picks the
 // codec configuration before the media channel opens, and most sinks grant 895 bytes.
 constexpr uint32_t kMediaAssumedMtu = 895;
+// Media packets the transport may hold at once. A stream fills every free slot, so the count
+// changes with the link; Status.packetsInFlight reports how many are out at the moment it is
+// read.
+constexpr uint32_t kMediaSendSlots = 8;
 constexpr uint32_t kMaxFramePayload = kMediaMaxMtu - static_cast<uint32_t>(Rtp::kHeaderSize);
 
 // One entry per codec, indexed by kCodec*: every per-codec setting has this many entries.
@@ -304,6 +308,11 @@ struct Status {
 	// device started, with the last one refused. A player that is refused a stream is silent
 	// without any error reaching the user, so both are part of the report.
 	uint32_t listedFormats;
+	// One bit per render format index (kRenderFormat* below) the endpoint lists now, and the
+	// index of the entry Windows opens the shared-mode stream with: the list is rotated so that
+	// entry leads.
+	uint32_t listedFormatMask;
+	uint32_t firstListedFormat;
 	uint32_t refusedStreams;
 	uint32_t refusedRate;
 	uint32_t refusedChannels;
@@ -328,6 +337,10 @@ struct Status {
 	// so a non-zero value means the stream recovered from a stall instead of playing late.
 	uint32_t pcmBufferedMs;
 	uint32_t frameBufferedMs;
+	// Media sends the transport holds right now. It is not a fixed number: each pacer submits
+	// a packet per free send slot, so a healthy stream holds one or two and a stalled link lets
+	// the count climb to kMediaSendSlots.
+	uint32_t packetsInFlight;
 	// Pacing lead the running stream is sent ahead of the media clock by, and the worst
 	// driver-side latency (lead plus both ring fills) seen since the counters were reset, so a
 	// transient backlog spike is still visible after the stream trimmed back to live.
@@ -446,6 +459,30 @@ struct EndpointFormat {
 constexpr uint32_t kEndpointRates[] = {44100, 48000, 88200, 96000, 32000, 16000};
 constexpr uint32_t kEndpointRateCount = sizeof(kEndpointRates) / sizeof(kEndpointRates[0]);
 
+// The channel counts and sample depths the endpoint lists, in order. With kEndpointRates they
+// form the render format table: rate-major, then channel count, then depth (the fastest).
+// Status.listedFormatMask has one bit per entry, and firstListedFormat names the entry the
+// shared-mode engine opens.
+constexpr uint32_t kRenderChannels[] = {2, 1};
+constexpr uint32_t kRenderChannelCount = sizeof(kRenderChannels) / sizeof(kRenderChannels[0]);
+constexpr uint32_t kRenderValidBits[] = {16, 24};
+constexpr uint32_t kRenderDepthCount = sizeof(kRenderValidBits) / sizeof(kRenderValidBits[0]);
+constexpr uint32_t kRenderFormatsPerRate = kRenderChannelCount * kRenderDepthCount;
+constexpr uint32_t kRenderFormatCount = kEndpointRateCount * kRenderFormatsPerRate;
+static_assert(kRenderFormatCount <= 32, "Status.listedFormatMask holds one bit per render format");
+constexpr uint32_t RenderFormatRate(uint32_t index) noexcept
+{
+	return kEndpointRates[index / kRenderFormatsPerRate];
+}
+constexpr uint32_t RenderFormatChannels(uint32_t index) noexcept
+{
+	return kRenderChannels[(index / kRenderDepthCount) % kRenderChannelCount];
+}
+constexpr uint32_t RenderFormatValidBits(uint32_t index) noexcept
+{
+	return kRenderValidBits[index % kRenderDepthCount];
+}
+
 constexpr bool EndpointRateSupported(uint32_t sampleRate) noexcept
 {
 	for (uint32_t i = 0; i < kEndpointRateCount; ++i)
@@ -544,7 +581,7 @@ static_assert(sizeof(RegisterEncoderOut) == 32, "RegisterEncoderOut layout is pa
 static_assert(sizeof(WaitEventOut) == 44, "WaitEventOut layout is part of the ABI");
 static_assert(sizeof(SharedRings) == 48, "SharedRings layout is part of the driver/service ABI");
 static_assert(sizeof(FrameRecordHeader) == 20, "FrameRecordHeader layout is part of the ABI");
-static_assert(sizeof(Status) == 368, "Status layout is part of the driver/CLI ABI");
+static_assert(sizeof(Status) == 376, "Status layout is part of the driver/CLI ABI");
 static_assert(kMaxFrameRecordBytes >= kMaxFramePayload + sizeof(FrameRecordHeader),
 			  "a maximum-size frame must fit in one record");
 

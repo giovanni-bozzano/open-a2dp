@@ -84,7 +84,7 @@ OpenA2dpCtl help
 
 | Command | What it does |
 |---|---|
-| `status` | AVDTP and media state, codec, sink formats, endpoint format, preference, buffers and counters. The default command. |
+| `status` | AVDTP and media state, codec, sink codecs and formats, the endpoint formats currently listed to Windows, preference, buffers and counters. The default command. |
 | `list` | The OpenA2DP devices that are present, with name and address. |
 | `codec` | Set the codec preference and codec parameters for this sink. Without a codec name, keep the selection and apply only the flags given. |
 | `format` | Show or set the PCM format each codec's streams are played at. |

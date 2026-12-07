@@ -44,6 +44,8 @@ Ioctl::Status StreamingStatus()
 	status.pcmCapacity = 65536;
 	status.frameCapacity = 32768;
 	status.listedFormats = 4;
+	status.listedFormatMask = (1u << 0) | (1u << 4) | (1u << 16) | (1u << 20);
+	status.firstListedFormat = 0;
 	return status;
 }
 
@@ -98,6 +100,9 @@ TEST(StatusReport_FormatsTheSession)
 	CHECK(Contains(report, "44100 Hz, 48000 Hz, stereo (SBC, AAC)"));
 	CHECK(Contains(report, "force AAC"));
 	CHECK(Contains(report, "endpoint format automatic (every sink format)"));
+	// The formats themselves, not only how many: the first is the one Windows opens.
+	CHECK(Contains(report, "listed formats  44100 Hz 2 ch 16-bit, 48000 Hz 2 ch 16-bit, "
+						 "32000 Hz 2 ch 16-bit, 16000 Hz 2 ch 16-bit (Windows opens the first)"));
 	CHECK(Contains(report, "Registered"));
 	CHECK(Contains(report, "packets 12"));
 	CHECK(Contains(report, "ABI " + std::to_string(Ioctl::kAbiVersion) + ", version 1.2.3+g7e02e16.dirty"));
@@ -140,7 +145,8 @@ TEST(StatusReport_VerboseListsEveryField)
 									"status.preferenceFlags", "status.sinkCodecs", "preference.sbcBlocks",
 									"preference.prerollMs", "preference.pauseGraceMs", "status.pacingLeadMs",
 									"status.worstSendTransportMs", "status.worstSendResumeMs",
-									"status.linkMode", "status.lastWakeMs",
+									"status.linkMode", "status.lastWakeMs", "status.packetsInFlight",
+									"status.listedFormatMask", "status.firstListedFormat",
 									"version.maxFramePayload"})
 	{
 		CHECK(Contains(report, field));
@@ -344,14 +350,39 @@ TEST(StatusReport_ShowsRefusedStreamsInEveryMode)
 TEST(StatusReport_ShowsAnEndpointThatCannotOpen)
 {
 	Ioctl::Status status = StreamingStatus();
-	CHECK(!Contains(Report(false, status, StreamingPreference()), "listed formats"));
+	CHECK(Contains(Report(false, status, StreamingPreference()), "44100 Hz 2 ch 16-bit"));
 	CHECK(!Contains(Report(false, status, StreamingPreference()), "sink jack"));
 
 	status.listedFormats = 0;
+	status.listedFormatMask = 0;
 	status.jackUnplugged = 1;
 	const std::string report = Report(false, status, StreamingPreference());
 	CHECK(Contains(report, "none (Windows cannot open a stream)"));
 	CHECK(Contains(report, "unplugged (endpoint rebuild in progress"));
+}
+
+TEST(StatusReport_ShowsPacketsInFlight)
+{
+	// A live count, not a stream total: the pacers fill every free send slot, so it changes
+	// with the link instead of being fixed.
+	Ioctl::Status status = StreamingStatus();
+	status.packetsInFlight = 3;
+	CHECK(Contains(Report(false, status, StreamingPreference()),
+		"in flight       3 packets in the transport (of 8 send slots)"));
+	status.packetsInFlight = 0;
+	CHECK(Contains(Report(false, status, StreamingPreference()),
+		"in flight       0 packets in the transport (of 8 send slots)"));
+}
+
+TEST(StatusReport_ListedFormatsFollowTheLead)
+{
+	// Windows opens the format the list leads with, so the report prints the set rotated from
+	// that entry rather than in table order.
+	Ioctl::Status status = StreamingStatus();
+	status.firstListedFormat = 4; // 48000 Hz stereo 16-bit
+	CHECK(Contains(Report(false, status, StreamingPreference()),
+		"listed formats  48000 Hz 2 ch 16-bit, 32000 Hz 2 ch 16-bit, 16000 Hz 2 ch 16-bit, "
+		"44100 Hz 2 ch 16-bit (Windows opens the first)"));
 }
 
 TEST(StatusReport_NeedsAStatus)

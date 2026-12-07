@@ -519,7 +519,8 @@ void PlaceSwitchBar(HWND bar, int width, int height)
 const wchar_t* SectionForLabel(const std::string& label)
 {
 	if (label == "AVDTP" || label == "media" || label == "codec" || label == "media MTU" ||
-		label == "latency" || label == "latency peak" || label == "underruns" || label == "trimmed")
+		label == "latency" || label == "latency peak" || label == "underruns" ||
+		label == "trimmed" || label == "in flight")
 	{
 		return L"Session";
 	}
@@ -528,7 +529,8 @@ const wchar_t* SectionForLabel(const std::string& label)
 		return L"Sink";
 	}
 	if (label == "endpoint format" || label == "preference" || label == "SBC bitpool" ||
-		label == "AAC bitrate" || label == "SBC frame")
+		label == "AAC bitrate" || label == "SBC frame" || label == "listed formats" ||
+		label == "refused streams")
 	{
 		return L"Endpoint";
 	}
@@ -680,6 +682,12 @@ constexpr RowTip kRowTips[] = {
 	 L"The send figure also shows two parts: time in the Bluetooth transport, and time until "
 	 L"the driver's background work ran. A large first part is the link or headset; a large "
 	 L"second part means this PC was busy. Reset counters starts the window over."},
+	{"in flight",
+	 L"Media packets the Bluetooth transport holds right now, and how many it can hold.\n\n"
+	 L"This is a live number, not a setting: a stream normally has one or two packets out, "
+	 L"more at a start and after a stall. A value that stays at the maximum means the link or "
+	 L"the headset is not completing sends, which shows up as trimmed or late audio. Compare it "
+	 L"with Worst gaps and the send failure count in Counters."},
 	{"not copied",
 	 L"Audio Windows handed over too late, or while the driver's buffer was full, so it "
 	 L"could not be copied.\n\n"

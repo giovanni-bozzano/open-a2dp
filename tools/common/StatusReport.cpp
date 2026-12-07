@@ -131,6 +131,16 @@ void AppendEndpointFormat(std::string& text, const Ioctl::Status& status)
 	{
 		AppendLine(text, "listed formats", "none (Windows cannot open a stream)");
 	}
+	else
+	{
+		// The formats Windows can open right now, and which of them it opens shared-mode.
+		const std::string listed = ListedFormatText(status.listedFormatMask, status.firstListedFormat);
+		if (!listed.empty())
+		{
+			AppendLine(text, "listed formats",
+				status.listedFormats > 1 ? listed + " (Windows opens the first)" : listed);
+		}
+	}
 	if (status.refusedStreams != 0)
 	{
 		AppendLine(text, "refused streams",
@@ -229,6 +239,8 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 	AppendField(text, "status.mediaState", static_cast<uint32_t>(status.mediaState));
 	AppendField(text, "status.endpointRunning", status.endpointRunning);
 	AppendField(text, "status.listedFormats", status.listedFormats);
+	AppendField(text, "status.listedFormatMask", status.listedFormatMask);
+	AppendField(text, "status.firstListedFormat", status.firstListedFormat);
 	AppendField(text, "status.refusedStreams", status.refusedStreams);
 	AppendField(text, "status.refusedRate", status.refusedRate);
 	AppendField(text, "status.refusedChannels", status.refusedChannels);
@@ -247,6 +259,7 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 	AppendField(text, "status.frameCapacity", status.frameCapacity);
 	AppendField(text, "status.pcmBufferedMs", status.pcmBufferedMs);
 	AppendField(text, "status.frameBufferedMs", status.frameBufferedMs);
+	AppendField(text, "status.packetsInFlight", status.packetsInFlight);
 	AppendField(text, "status.pcmTrimmedBytes", status.pcmTrimmedBytes);
 	AppendField(text, "status.framesTrimmed", status.framesTrimmed);
 	AppendField(text, "status.pacingLeadMs", status.pacingLeadMs);
@@ -396,6 +409,27 @@ std::string FormatListText(uint32_t rates, uint32_t channels)
 	return text;
 }
 
+std::string ListedFormatText(uint32_t mask, uint32_t first)
+{
+	std::string text;
+	const uint32_t start = first < Ioctl::kRenderFormatCount ? first : 0;
+	for (uint32_t n = 0; n < Ioctl::kRenderFormatCount; ++n)
+	{
+		const uint32_t index = (start + n) % Ioctl::kRenderFormatCount;
+		if ((mask & (1u << index)) == 0)
+		{
+			continue;
+		}
+		if (!text.empty())
+		{
+			text += ", ";
+		}
+		text += Format("%u Hz %u ch %u-bit", Ioctl::RenderFormatRate(index),
+			Ioctl::RenderFormatChannels(index), Ioctl::RenderFormatValidBits(index));
+	}
+	return text;
+}
+
 std::string CodecListText(uint32_t codecs)
 {
 	std::string text;
@@ -537,6 +571,12 @@ void AppendLatency(std::string& text, const Ioctl::Status& status)
 					  "the next run; worst since the counters were reset)",
 					  status.worstRenderGapMs, status.worstServiceGapMs, status.worstSendMs,
 					  status.worstSendTransportMs, status.worstSendResumeMs));
+	// How many packets the transport holds right now, against the slots it can hold. It is not
+	// a fixed number: a start fills the pacing lead and a slow link leaves sends queued, so a
+	// value that stays at the maximum is a link that is not completing them.
+	AppendLine(text, "in flight",
+			   Format("%u packets in the transport (of %u send slots)", status.packetsInFlight,
+					  Ioctl::kMediaSendSlots));
 	// Audio the driver could not deliver in time: silence where the stream ran dry is an
 	// underrun, and audio discarded to stay near live after a stall is a trim. Both are
 	// cumulative across streams until the counters are reset, so a new stream cannot hide an
