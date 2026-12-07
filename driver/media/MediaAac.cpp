@@ -52,7 +52,6 @@ void StartAac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	ctx->MediaBusySince = 0;
 	// Unknown until the first record arrives: every tick until then, as before.
 	ctx->ServiceUnitSamples = 0;
-	ctx->MediaSendUnchecked = FALSE;
 	ctx->ActiveSampleRate = params.sampleRate;
 	ctx->ActiveChannels = params.channels;
 	ctx->ActiveBitrate = params.bitrate;

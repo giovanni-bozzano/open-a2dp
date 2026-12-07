@@ -54,10 +54,13 @@ NTSTATUS L2capInitialize(_In_ DEVICE_CONTEXT* ctx)
 	{
 		return status;
 	}
-	status = InitSendSlot(ctx, &attrs, &ctx->MediaSend);
-	if (!NT_SUCCESS(status))
+	for (SEND_SLOT& slot : ctx->MediaSend)
 	{
-		return status;
+		status = InitSendSlot(ctx, &attrs, &slot);
+		if (!NT_SUCCESS(status))
+		{
+			return status;
+		}
 	}
 	return InitOrphanCleanup(ctx);
 }

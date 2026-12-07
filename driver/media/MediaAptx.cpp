@@ -44,7 +44,6 @@ void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t c
 	ctx->ActiveCodec = codecValue;
 	ctx->MediaBusySince = 0;
 	ctx->ServiceUnitSamples = 0;
-	ctx->MediaSendUnchecked = FALSE;
 	ctx->ActiveSampleRate = sampleRate;
 	ctx->ActiveChannels = 2;
 	// Four bytes per frame of four samples per channel: eight bits per sample pair.

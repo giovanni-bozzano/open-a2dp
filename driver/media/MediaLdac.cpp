@@ -48,7 +48,6 @@ void StartLdac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	ctx->ActiveCodec = Ioctl::kCodecLdac;
 	ctx->MediaBusySince = 0;
 	ctx->ServiceUnitSamples = 0;
-	ctx->MediaSendUnchecked = FALSE;
 	ctx->ActiveSampleRate = sampleRate;
 	ctx->ActiveChannels = 2;
 	// The nominal bitrate of the chosen quality mode; the encoder reports the real one.

@@ -57,19 +57,20 @@ static uint64_t PcmSamples(DEVICE_CONTEXT* ctx)
 	return ring.ReadableBytes() / frameBytes;
 }
 
-// SBC: pace from the endpoint clock and encode in the kernel. One packet per run; its
-// completion enqueues the next run, so a backlog drains at transport speed. Caller holds MediaLock.
-void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
+// SBC: pace from the endpoint clock and encode in the kernel. One packet per free send slot each
+// run; a completion enqueues the next run, so a backlog drains at transport speed. Returns whether
+// a packet was submitted. Caller holds MediaLock.
+static bool SendSbcPacket(DEVICE_CONTEXT* ctx, bool tick)
 {
 	const uint32_t rate = ctx->Encoder.GetParams().sampleRate;
 	const ULONGLONG target = TargetSamples(ctx, rate);
 	if (ctx->MediaSamplesSent >= target)
 	{
-		return;
+		return false;
 	}
 	if (!MediaSendReady(ctx, tick))
 	{
-		return;
+		return false;
 	}
 	// A packet is built from its own PCM: the copy wakes this work item as soon as the ring holds
 	// it, and one built earlier would pad audio that is about to arrive with silence. A paused
@@ -97,7 +98,7 @@ void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
 	if (AudioStreamRunning(ctx) &&
 		!LatencyBudget::UnitReady(available, packetSamples, target - ctx->MediaSamplesSent, rate))
 	{
-		return;
+		return false;
 	}
 	// Samples the clock says are due now. A packet may carry more than that (it is built whole),
 	// and the frames past this point are legitimately audio from the future: the sink buffers
@@ -114,49 +115,58 @@ void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
 		OA2DP_ERROR(ctx, "Media", "packet build failed; suspending the stream");
 		SetMediaActive(ctx, false);
 		AbandonStream(ctx);
-		return;
+		return false;
 	}
 	if (!SubmitPacket(ctx, length))
 	{
-		return;
+		return false;
 	}
 	ctx->MediaSamplesSent += samples;
 	// Counted only now, so the counters describe the packets the transport accepted.
 	++ctx->RtpSequence;
 	++ctx->PacketsSent;
 	ctx->RtpTimestamp += samples;
+	return true;
 }
 
-// Service-encoded codecs (AAC, aptX): drain the frame ring, one packet per run. The service
-// owns the encoder clock; the pacer target here only decides when a wake has audio to produce
-// and accounts underruns. Caller holds MediaLock.
+void TickSbc(DEVICE_CONTEXT* ctx, bool tick)
+{
+	for (ULONG i = 0; i < MediaSendSlots && SendSbcPacket(ctx, tick); ++i)
+	{
+	}
+}
+
+// Service-encoded codecs (AAC, aptX): drain the frame ring, one packet per free send slot each
+// run. The service owns the encoder clock; the pacer target here only decides when a wake has
+// audio to produce and accounts underruns. Caller holds MediaLock.
 void TickService(DEVICE_CONTEXT* ctx, bool tick)
 {
 	const ULONGLONG now = KeQueryInterruptTime();
-	// While the transport still holds the previous packet no record can be consumed, so a growing
-	// gap measures the link, not the encoder: move the reference instead of reporting a stall the
-	// service did not cause as a codec underrun.
-	if (!L2capSendIdle(&ctx->MediaSend))
+	// While the transport holds every slot no record can be consumed, so a growing gap measures
+	// the link, not the encoder: move the reference instead of reporting a stall the service did
+	// not cause as a codec underrun.
+	if (!L2capSendIdle(NextMediaSlot(ctx)))
 	{
 		ctx->ServiceLastFrameTime = now;
 	}
-	if (MediaSendReady(ctx, tick))
+	for (ULONG i = 0; i < MediaSendSlots && MediaSendReady(ctx, tick); ++i)
 	{
 		uint32_t samples = 0;
 		const ULONG length = BuildServicePacket(ctx, samples);
-		if (length != 0)
+		if (length == 0)
 		{
-			if (!SubmitPacket(ctx, length))
-			{
-				return;
-			}
-			ctx->MediaSamplesSent += samples;
-			// Counted only now: the record was accepted for submission.
-			++ctx->RtpSequence;
-			++ctx->PacketsSent;
-			ctx->RtpTimestamp += samples;
-			ctx->ServiceLastFrameTime = now;
+			break;
 		}
+		if (!SubmitPacket(ctx, length))
+		{
+			return;
+		}
+		ctx->MediaSamplesSent += samples;
+		// Counted only now: the record was accepted for submission.
+		++ctx->RtpSequence;
+		++ctx->PacketsSent;
+		ctx->RtpTimestamp += samples;
+		ctx->ServiceLastFrameTime = now;
 	}
 
 	if (!ctx->MediaActive)
@@ -238,7 +248,7 @@ void TickService(DEVICE_CONTEXT* ctx, bool tick)
 static void ArmMediaTimer(DEVICE_CONTEXT* ctx)
 {
 	ULONG waitMs = MediaPeriodMs;
-	if (L2capSendIdle(&ctx->MediaSend) &&
+	if (L2capSendIdle(NextMediaSlot(ctx)) &&
 		InterlockedCompareExchange(&ctx->MediaMode, 0, 0) == MediaModeSbc)
 	{
 		const uint32_t rate = ctx->Encoder.GetParams().sampleRate;
@@ -268,22 +278,28 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 	}
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 
-	// A run that finds the slot idle again after a submit is the first run after that send
+	// A run that finds a slot idle again after a submit is the first run after that send
 	// completed. The completion routine stamped when the transport finished, so this closes the
 	// interval as two waits: the link, and the delay until this work item ran. Splitting them is
 	// what tells a stalled Bluetooth link from a PASSIVE work item the machine did not schedule;
 	// the total alone cannot. Closed here rather than in the completion routine: that one runs at
 	// DISPATCH_LEVEL with the slot but no device context, so it cannot tell the media send from
-	// the signaling one.
-	if (ctx->MediaSendPending && L2capSendIdle(&ctx->MediaSend))
+	// the signaling one. A packet submitted behind another one counts its wait in the transport
+	// too: that is the time the sink waited for it.
+	for (ULONG i = 0; i < MediaSendSlots; ++i)
 	{
+		if (!ctx->MediaSendPending[i] || !L2capSendIdle(&ctx->MediaSend[i]))
+		{
+			continue;
+		}
+		const ULONGLONG started = ctx->MediaSendStarted[i];
 		const ULONGLONG now = KeQueryInterruptTime();
 		const LatencyBudget::SendGap gap =
-			LatencyBudget::SplitSendGap(ctx->MediaSendStarted, ctx->MediaSend.CompletedAt, now);
+			LatencyBudget::SplitSendGap(started, ctx->MediaSend[i].CompletedAt, now);
 		// The worst send is kept whole: its two parts are the ones of that same send, so they add
 		// up to it and say which wait made it the worst. Separate maxima could come from different
 		// sends and blame the link for a stall the machine caused, or the reverse.
-		const ULONGLONG sendMs = now > ctx->MediaSendStarted ? (now - ctx->MediaSendStarted) / 10000ull : 0;
+		const ULONGLONG sendMs = now > started ? (now - started) / 10000ull : 0;
 		if (sendMs > static_cast<ULONGLONG>(ctx->WorstSendMs))
 		{
 			ctx->WorstSendMs = static_cast<LONG>(sendMs);
@@ -299,7 +315,7 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 			OA2DP_INFO(ctx, "Media", "media send %u ms in flight, %u ms until the next run",
 				gap.transportMs, gap.resumeMs);
 		}
-		ctx->MediaSendPending = FALSE;
+		ctx->MediaSendPending[i] = FALSE;
 	}
 
 	// Runs come from the media clock (timer) and from send completions; only clock

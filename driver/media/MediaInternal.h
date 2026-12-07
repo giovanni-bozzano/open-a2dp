@@ -103,9 +103,22 @@ inline void MediaStatsReset(DEVICE_CONTEXT* ctx)
 	ctx->FrameTrimStrikes = 0;
 	ctx->SkipLogTime = 0;
 	ctx->LastRecordTime = 0;
-	ctx->MediaSendPending = FALSE;
 	ctx->MediaSendLogTime = 0;
-	ctx->MediaSend.CompletedAt = 0;
+	for (ULONG i = 0; i < MediaSendSlots; ++i)
+	{
+		// A send the previous stream's stop cancelled completes with that status; it ended that
+		// stream, not this one.
+		ctx->MediaSendUnchecked[i] = FALSE;
+		ctx->MediaSendPending[i] = FALSE;
+		ctx->MediaSend[i].CompletedAt = 0;
+	}
+}
+
+// The slot the next packet goes out on: the one submitted longest ago. While it is busy every
+// slot is, so no packet can be handed to the transport. Caller holds MediaLock.
+inline SEND_SLOT* NextMediaSlot(DEVICE_CONTEXT* ctx) noexcept
+{
+	return &ctx->MediaSend[ctx->MediaSendNext];
 }
 
 // PCM samples (per channel) one SBC packet of this stream carries. Caller holds MediaLock.

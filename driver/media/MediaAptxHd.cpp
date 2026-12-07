@@ -39,7 +39,6 @@ void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	ctx->ActiveCodec = Ioctl::kCodecAptxHd;
 	ctx->MediaBusySince = 0;
 	ctx->ServiceUnitSamples = 0;
-	ctx->MediaSendUnchecked = FALSE;
 	ctx->ActiveSampleRate = sampleRate;
 	ctx->ActiveChannels = 2;
 	// Six bytes per frame of four samples per channel.

@@ -92,7 +92,7 @@ safety net, not the normal path.
   at the endpoint rate and the negotiated MTU.
 - **aptX** carries AOSP's packet interval per record, one 2-DH5 packet of audio:
   15 ms at 44.1 kHz (165 or 166 frames, 660 to 664 bytes) and 14 ms at 48 kHz
-  (168 frames). A 10 ms record meant 100 sends a second with one in flight, which a
+  (168 frames). A 10 ms record meant 100 sends a second, which a
   link that holds a send for tens of milliseconds cannot catch up with. The 0 to 3
   samples a frame cannot cover are carried into the next record, so the clock does
   not drift. Bitrate is 384 kbps at 48 kHz and 352.8 kbps at 44.1 kHz.
@@ -112,7 +112,8 @@ safety net, not the normal path.
 
 Every path except classic aptX and aptX LL sends RTP version 2 with dynamic payload type 96 and a 12-byte header.
 The sequence advances per packet; the timestamp advances by the PCM samples the
-packet covers. One packet is in flight at a time per stream.
+packet covers. Up to two packets are in flight per stream, submitted in order, so the
+next packet waits in the transport instead of behind a completion and a work-item run.
 
 - SBC adds a one-byte payload header carrying the frame count, then whole frames.
 

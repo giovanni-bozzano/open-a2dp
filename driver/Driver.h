@@ -221,6 +221,12 @@ struct SEND_SLOT
 	UCHAR Buffer[SendSlotBytes];
 };
 
+// Media packets the transport may hold at once. With one, every packet waited for the previous
+// one's completion and the next run before it reached the controller, and that round trip came
+// out of each packet interval: a link that was briefly slow fell behind the codec for good and the
+// rings trimmed. A second slot keeps the next packet queued behind the one on the air.
+inline constexpr ULONG MediaSendSlots = 2;
+
 struct SIGNAL_PACKET
 {
 	ULONG Length;
@@ -269,7 +275,10 @@ struct DEVICE_CONTEXT
 
 	// Asynchronous sends: AVDTP signaling (SessionLock) and media (MediaLock).
 	SEND_SLOT SignalSend;
-	SEND_SLOT MediaSend;
+	// Media slots are used strictly in turn from MediaSendNext (MediaLock), so packets reach the
+	// transport in order and the next slot is always the one submitted longest ago.
+	SEND_SLOT MediaSend[MediaSendSlots];
+	ULONG MediaSendNext;
 	// AVDTP packets waiting for SignalSend, in order, under SessionLock. The send
 	// completion enqueues the signaling work item, which submits the next one.
 	SIGNAL_PACKET SignalQueue[SignalQueueDepth];
@@ -347,9 +356,9 @@ struct DEVICE_CONTEXT
 	ULONGLONG MediaBusySince;
 	// Set by the media timer so the work item can tell clock ticks from send completions.
 	volatile LONG MediaTickPending;
-	// A media send was submitted and its completion status has not been checked yet.
+	// A media send was submitted on that slot and its completion status has not been checked yet.
 	// Only the media work item touches it, under MediaLock.
-	BOOLEAN MediaSendUnchecked;
+	BOOLEAN MediaSendUnchecked[MediaSendSlots];
 
 	// L2CAP server for sink-initiated connections on the AVDTP PSM. Incoming
 	// signaling connections are accepted through OpenRequest; others are
@@ -651,8 +660,8 @@ struct DEVICE_CONTEXT
 	// AudioLock, the rest by MediaLock. 0 means nothing has been measured for this run yet.
 	ULONGLONG LastRenderTime;
 	ULONGLONG LastRecordTime;
-	ULONGLONG MediaSendStarted;
-	BOOLEAN MediaSendPending;
+	ULONGLONG MediaSendStarted[MediaSendSlots];
+	BOOLEAN MediaSendPending[MediaSendSlots];
 	// Last time the send split was logged; bounds a starved work item to one line a second.
 	ULONGLONG MediaSendLogTime;
 	// Consecutive observations each ring has been over its limit. A backlog has to persist before

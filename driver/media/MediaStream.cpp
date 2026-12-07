@@ -22,7 +22,10 @@ NTSTATUS MediaInitialize(_In_ DEVICE_CONTEXT* ctx)
 		return status;
 	}
 	// Send completions drive the stream: each one enqueues the next packet.
-	ctx->MediaSend.CompletionWorkItem = ctx->MediaWorkItem;
+	for (SEND_SLOT& slot : ctx->MediaSend)
+	{
+		slot.CompletionWorkItem = ctx->MediaWorkItem;
+	}
 
 	// One shot: every run arms it again for the next wake this stream actually needs. A
 	// periodic timer fired whether or not anything was due, which woke the CPU for nothing
@@ -111,7 +114,6 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->Encoder.Reset(params);
 	ctx->MediaBusySince = 0;
-	ctx->MediaSendUnchecked = FALSE;
 	ctx->ActiveCodec = Ioctl::kCodecSbc;
 	ctx->ActiveSampleRate = params.sampleRate;
 	ctx->ActiveChannels = params.Channels();

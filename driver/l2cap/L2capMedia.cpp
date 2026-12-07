@@ -133,16 +133,25 @@ void L2capCloseMediaChannel(_In_ DEVICE_CONTEXT* ctx)
 		return;
 	}
 
-	// A send the transport still holds would keep the channel referenced; cancel it and
-	// give the completion a bounded moment. The completion takes no lock, so waiting
+	// Sends the transport still holds would keep the channel referenced; cancel them and give
+	// the completions one bounded moment together. The completion takes no lock, so waiting
 	// here under SessionLock cannot deadlock. A send that still does not complete keeps
 	// its slot busy (the slot owns the request and data) until it does.
-	L2capCancelSend(&ctx->MediaSend);
-	if (!L2capSendIdle(&ctx->MediaSend))
+	for (SEND_SLOT& slot : ctx->MediaSend)
 	{
+		L2capCancelSend(&slot);
+	}
+	const ULONGLONG graceEnd = KeQueryInterruptTime() + static_cast<ULONGLONG>(SendCancelGraceMs) * 10000;
+	for (SEND_SLOT& slot : ctx->MediaSend)
+	{
+		if (L2capSendIdle(&slot))
+		{
+			continue;
+		}
+		const ULONGLONG now = KeQueryInterruptTime();
 		LARGE_INTEGER grace;
-		grace.QuadPart = -static_cast<LONGLONG>(SendCancelGraceMs) * 10000;
-		if (KeWaitForSingleObject(&ctx->MediaSend.Idle, Executive, KernelMode, FALSE, &grace) != STATUS_SUCCESS)
+		grace.QuadPart = now < graceEnd ? -static_cast<LONGLONG>(graceEnd - now) : 0;
+		if (KeWaitForSingleObject(&slot.Idle, Executive, KernelMode, FALSE, &grace) != STATUS_SUCCESS)
 		{
 			OA2DP_WARN(ctx, "L2CAP", "media send still pending in the transport at close");
 		}

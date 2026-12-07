@@ -28,11 +28,12 @@ static void MediaSendFailed(DEVICE_CONTEXT* ctx, NTSTATUS status)
 	SignalingRequestSuspend(ctx);
 }
 
-// Caller holds MediaLock. True when the slot is free and the previous send succeeded.
+// Caller holds MediaLock. True when the next slot is free and its previous send succeeded.
 // The send completion enqueues the media work item, so a busy slot needs no retry here.
 bool MediaSendReady(DEVICE_CONTEXT* ctx, bool tick)
 {
-	if (!L2capSendIdle(&ctx->MediaSend))
+	SEND_SLOT* slot = NextMediaSlot(ctx);
+	if (!L2capSendIdle(slot))
 	{
 		// Real time, not ticks: the watchdog wakes on demand, so a tick count would stretch
 		// the diagnostic with whatever the wake interval happened to be.
@@ -53,10 +54,11 @@ bool MediaSendReady(DEVICE_CONTEXT* ctx, bool tick)
 		return false;
 	}
 	ctx->MediaBusySince = 0;
-	if (ctx->MediaSendUnchecked)
+	BOOLEAN& unchecked = ctx->MediaSendUnchecked[ctx->MediaSendNext];
+	if (unchecked)
 	{
-		ctx->MediaSendUnchecked = FALSE;
-		const NTSTATUS status = static_cast<NTSTATUS>(InterlockedCompareExchange(&ctx->MediaSend.Status, 0, 0));
+		unchecked = FALSE;
+		const NTSTATUS status = static_cast<NTSTATUS>(InterlockedCompareExchange(&slot->Status, 0, 0));
 		if (!NT_SUCCESS(status))
 		{
 			MediaSendFailed(ctx, status);
@@ -78,17 +80,20 @@ bool SubmitPacket(DEVICE_CONTEXT* ctx, ULONG length)
 	}
 	// Stamped before the submit: a completion that arrives inline must not predate the start, or
 	// the split between transport time and the next run would be unmeasurable for that send.
-	ctx->MediaSendStarted = KeQueryInterruptTime();
-	const NTSTATUS status = L2capSendAsync(ctx, &ctx->MediaSend, ctx->MediaChannel, ctx->MediaBuffer, length);
+	const ULONG index = ctx->MediaSendNext;
+	ctx->MediaSendStarted[index] = KeQueryInterruptTime();
+	const NTSTATUS status =
+		L2capSendAsync(ctx, &ctx->MediaSend[index], ctx->MediaChannel, ctx->MediaBuffer, length);
 	if (!NT_SUCCESS(status))
 	{
 		MediaSendFailed(ctx, status);
 		return false;
 	}
-	ctx->MediaSendUnchecked = TRUE;
+	ctx->MediaSendUnchecked[index] = TRUE;
 	// The completion work item notices the send left and closes the interval, so a link that
 	// buffers or retries becomes a number instead of only a trim the user cannot explain.
-	ctx->MediaSendPending = TRUE;
+	ctx->MediaSendPending[index] = TRUE;
+	ctx->MediaSendNext = (index + 1) % MediaSendSlots;
 	return true;
 }
 
