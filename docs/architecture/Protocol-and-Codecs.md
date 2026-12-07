@@ -125,12 +125,16 @@ packet covers. One packet is in flight at a time per stream.
 
 ## Media MTU
 
-The driver requests the largest media MTU and negotiates before the media channel
-exists. If the sink grants less, the driver suspends and reconfigures once per
-connection at the highest bitrate the reported MTU carries. A second mismatch
-leaves the stream silent instead of retrying. The accepted MTU is kept for the
-rest of the connection, so a later codec switch is already capped by it, and it
-is dropped when the connection ends.
+The driver accepts a media MTU of up to 1300 bytes, where AAC reaches 320 kbps at
+both rates with room for the encoder's largest frames; a larger MTU would only
+lengthen SBC packets. The configuration is negotiated before the media channel
+exists, so it assumes the 895 bytes most sinks grant. When the channel reports
+another MTU, an AAC stream is reconfigured once per connection at the bitrate that
+MTU carries, up or down, while it is still `Open` and before `START`. A second
+mismatch leaves the stream silent instead of retrying. The reported MTU is kept for
+the rest of the connection, so a later codec switch is already fitted to it, and it
+is dropped when the connection ends. A service record that is still larger than the
+link's payload is dropped as a skip rather than sent.
 
 ## PCM depth
 

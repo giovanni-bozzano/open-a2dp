@@ -345,7 +345,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		// moment the report is built, because the stack changes them on its own.
 		out->linkMode = L2capQueryLinkMode(ctx);
 		out->lastWakeMs = static_cast<uint32_t>(InterlockedCompareExchange(&ctx->LinkWakeMs, 0, 0));
-		out->mediaMtu = ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu;
+		out->mediaMtu = ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaAssumedMtu;
 		const size_t payloadCapacity = out->mediaMtu > Rtp::kHeaderSize
 			? static_cast<size_t>(out->mediaMtu) - Rtp::kHeaderSize
 			: 0;

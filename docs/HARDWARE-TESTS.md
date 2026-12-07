@@ -284,18 +284,20 @@ it), reattach.
    restores the driver defaults (bitpool 53, the selector's own frame order).
 5. While AAC streams, `OpenA2dpCtl codec aac --bitrate 128000`: same in-place path, and
    `status` reports 128000 bps; a sink advertising less gets its maximum.
-6. `OpenA2dpCtl status`: the media line reads `media MTU 895 B, 883 B payload; AAC up to
-   <ceiling> bps`, where the ceiling is 160000 at a 44.1 kHz endpoint and 192000 at
-   48 kHz. That is the MTU-derived limit the driver enforces on every negotiation.
+6. `OpenA2dpCtl status`: the media line reads `media MTU <n> B, <n - 12> B payload; AAC up to
+   <ceiling> bps`, where `<n>` is what the sink granted, up to 1300. At 895 the ceiling is
+   160000 at a 44.1 kHz endpoint and 192000 at 48 kHz; at 1300 it is 320000 at both. That
+   is the MTU-derived limit the driver enforces on every negotiation.
 7. `OpenA2dpCtl codec aac --bitrate 320000`: expect the media line to settle on the
    ceiling from step 6, no `does not fit the media MTU`, and no dropped frames in
-   `packets`/`underruns`. One 895-byte packet has to hold the encoder's largest frame,
-   which runs a few hundred bytes over the average on dense music.
-8. On a sink whose media channel grants less than the 895 bytes the driver asks for:
-   expect `AAC bitrate <n> does not fit the media MTU (max <m>)`, then
-   `the AAC bitrate does not fit the media MTU; reconfiguring at a bitrate it carries`,
-   `sending RECONFIGURE at a bitrate the media MTU carries`, and `Streaming` with the
-   media line showing the lower bitrate - without a sink reconnect. A sink that refuses
+   `packets`/`underruns`. One packet has to hold the encoder's largest frame, which runs
+   a few hundred bytes over the average on dense music.
+8. On a sink whose media channel grants another MTU than the 895 bytes a configuration
+   assumes: expect `media MTU <n> carries AAC at <m> bps; reconfiguring before the stream
+   starts`, `the AAC bitrate does not match the media MTU; reconfiguring at the bitrate it
+   carries`, `sending RECONFIGURE at a bitrate the media MTU carries`, then `Streaming` with
+   the media line showing `<m>` - lower when the sink granted less, higher when it granted
+   more, and without a sink reconnect or an audio gap. A sink that refuses
    the RECONFIGURE goes through `sink rejected the new parameters; closing to renegotiate`
    and a rediscovery; if that stream still does not fit, the log ends with
    `leaving the stream silent` and the stream stays silent instead of retrying.

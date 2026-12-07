@@ -288,6 +288,24 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 	{
 		return 0;
 	}
+	// The service frames for the largest MTU this driver accepts, and a sink can grant less. A
+	// record its packet cannot carry would fail the send and end the stream, so it is dropped like
+	// a frame the service could not fit: the timeline moves past its audio and the stream goes on.
+	const size_t capacity = MediaPayloadCapacity(ctx);
+	if (capacity != 0 && length > capacity)
+	{
+		ctx->RtpTimestamp += frameSamples;
+		ctx->MediaSamplesSent += frameSamples;
+		InterlockedIncrement64(&ctx->FramesDropped);
+		const ULONGLONG now = KeQueryInterruptTime();
+		if (now - ctx->SkipLogTime >= UnderrunLogInterval)
+		{
+			ctx->SkipLogTime = now;
+			OA2DP_WARN(ctx, "Media", "dropped a %u-byte %s record the %u-byte media payload cannot carry",
+				static_cast<unsigned>(length), CodecValueName(ctx->ActiveCodec), static_cast<unsigned>(capacity));
+		}
+		return 0;
+	}
 
 	Rtp::Header rtp = {};
 	rtp.sequence = ctx->RtpSequence;

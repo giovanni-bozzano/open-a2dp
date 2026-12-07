@@ -35,6 +35,19 @@ static void FinishMediaOpen(DEVICE_CONTEXT* ctx)
 			// would put the sink in Streaming with silence behind it and no pause to end it.
 			// The endpoint edge is what starts the stream, and it is decided below.
 			InterlockedExchange(&ctx->EndpointStreamPending, 1);
+			// The channel just reported the MTU the AAC bitrate was only assumed for. The stream
+			// is still Open, so fitting the bitrate now is one RECONFIGURE before START instead
+			// of a stream that starts and then has to be suspended to fix it.
+			uint8_t ie[Avdtp::kMaxCodecIe];
+			size_t ieLength = 0;
+			if (BuildMtuFittedConfiguration(ctx, ie, ieLength))
+			{
+				AacConfig::Params fitted;
+				(void)AacConfig::ParseConfiguredIe(ie, ieLength, fitted);
+				OA2DP_INFO(ctx, "AVDTP", "media MTU %u carries AAC at %u bps; reconfiguring before the stream starts",
+					static_cast<unsigned>(ctx->MediaOutMtu), fitted.bitrate);
+				SignalingRequestMtuRenegotiation(ctx);
+			}
 		}
 		else
 		{
@@ -142,8 +155,7 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 	const bool aptxUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptx) && offers(Ioctl::kSinkCodecAptx) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Aptx::kBitsPerSample) && ctx->PinChannels == 2;
 	// LDAC likewise narrows a 24-in-32 pin, and needs a link that carries its 2-DH5 payload.
-	const size_t ldacPayload =
-		(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+	const size_t ldacPayload = MediaSelectionPayload(ctx);
 	const bool ldacUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecLdac) && offers(Ioctl::kSinkCodecLdac) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample) && ctx->PinChannels == 2 &&
 		ldacPayload >= Ldac::kMinMtuBytes;
@@ -362,11 +374,11 @@ static void BeginReconfigure(DEVICE_CONTEXT* ctx)
 	InterlockedExchange(&ctx->EndpointStartAttempts, 0);
 	uint8_t ie[Avdtp::kMaxCodecIe];
 	size_t ieLength = 0;
-	// A stream left without media because its AAC bitrate does not fit the real media MTU
-	// is reconfigured at a bitrate the link carries; anything else is rebuilt from the sink
+	// An AAC stream whose bitrate was picked for another MTU than the media channel reported is
+	// reconfigured at the bitrate the link carries; anything else is rebuilt from the sink
 	// capabilities the original selection used.
 	const bool mtuCapped = InterlockedExchange(&ctx->MtuRenegotiate, 0) != 0;
-	const bool built = mtuCapped ? BuildMtuCappedConfiguration(ctx, ie, ieLength)
+	const bool built = mtuCapped ? BuildMtuFittedConfiguration(ctx, ie, ieLength)
 								 : ctx->Session.RefreshConfiguration(ie, ieLength);
 	if (!built)
 	{
@@ -636,7 +648,7 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	if (mtuDiffers)
 	{
 		OA2DP_INFO(ctx, "Signaling",
-			"the AAC bitrate does not fit the media MTU; reconfiguring at a bitrate it carries");
+			"the AAC bitrate does not match the media MTU; reconfiguring at the bitrate it carries");
 	}
 	if (state == Avdtp::SessionState::Streaming)
 	{

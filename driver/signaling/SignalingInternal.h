@@ -51,9 +51,9 @@ bool SelectedCodecValue(DEVICE_CONTEXT* ctx, uint32_t& codecValue);
 // The local SEP that carries this Ioctl::kCodec* value; 0 for a value that is not a codec. aptX
 // and aptX HD share Avdtp::CodecType::Vendor, so the local SEID is what keeps them apart.
 uint8_t LocalSeidForCodecValue(uint32_t codecValue);
-// The selected AAC configuration rewritten at the highest bitrate the media channel's MTU
-// carries. False when the stream is not AAC or the configuration already fits.
-bool BuildMtuCappedConfiguration(DEVICE_CONTEXT* ctx, uint8_t* ie, size_t& ieLength);
+// The selected AAC configuration selected again for the MTU the media channel reported, up or
+// down. False when the stream is not AAC or its bitrate already fits.
+bool BuildMtuFittedConfiguration(DEVICE_CONTEXT* ctx, uint8_t* ie, size_t& ieLength);
 void PublishStatus(DEVICE_CONTEXT* ctx);
 void ResetSession(DEVICE_CONTEXT* ctx);
 void Transmit(DEVICE_CONTEXT* ctx, size_t length);

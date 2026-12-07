@@ -28,8 +28,7 @@ void StartAac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	}
 	// One access unit per packet: the bitrate must leave room for the LATM header and the
 	// CBR overshoot inside a single media packet, so the ceiling follows the media MTU.
-	const size_t payload =
-		(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+	const size_t payload = MediaSelectionPayload(ctx);
 	const uint32_t mtuLimit = AacConfig::MaxBitrateForMtu(payload, params.sampleRate);
 	if (params.bitrate > mtuLimit)
 	{

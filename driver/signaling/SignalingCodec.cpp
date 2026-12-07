@@ -77,32 +77,30 @@ bool SelectedFormatMatchesPin(DEVICE_CONTEXT* ctx)
 	return sampleRate == ctx->PinSampleRate && channels == ctx->PinChannels;
 }
 
-// The AAC bitrate is chosen during discovery, before the media channel exists, so the MTU
-// the negotiation assumed can be larger than the one the link reports. Everything else in
-// the configuration (object type, rate, channels) stays as negotiated and only the bitrate
-// is lowered, which is exactly what RECONFIGURE carries.
-bool BuildMtuCappedConfiguration(DEVICE_CONTEXT* ctx, uint8_t* ie, size_t& ieLength)
+// The AAC bitrate is chosen during discovery, before the media channel exists, so it follows the
+// assumed MTU rather than the one the link reports. Selecting again against the sink's
+// advertisement once the channel reported its MTU gives the bitrate this link carries - lower
+// when the sink granted less, higher when it granted more - with the rest as negotiated, which is
+// exactly what RECONFIGURE carries. False when the stream is not AAC or its bitrate already fits.
+bool BuildMtuFittedConfiguration(DEVICE_CONTEXT* ctx, uint8_t* ie, size_t& ieLength)
 {
 	if (ctx->Session.SelectedCodec() != Avdtp::CodecType::Aac)
 	{
 		return false;
 	}
-	AacConfig::Params params;
-	if (!AacConfig::ParseConfiguredIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), params))
+	AacConfig::Params current;
+	AacConfig::Params fitted;
+	if (!AacConfig::ParseConfiguredIe(ctx->Session.SelectedIe(), ctx->Session.SelectedIeLength(), current) ||
+		!ctx->Session.RefreshConfiguration(ie, ieLength) ||
+		!AacConfig::ParseConfiguredIe(ie, ieLength, fitted))
 	{
 		return false;
 	}
-	const size_t payload = (ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
-	const uint32_t mtuLimit = AacConfig::MaxBitrateForMtu(payload, params.sampleRate);
-	if (mtuLimit == 0 || params.bitrate <= mtuLimit)
+	if (fitted.bitrate == current.bitrate || fitted.sampleRate != current.sampleRate ||
+		fitted.channels != current.channels)
 	{
 		return false;
 	}
-	OA2DP_INFO(ctx, "AVDTP", "media MTU %u carries up to %u bps; lowering the AAC bitrate from %u",
-		static_cast<unsigned>(ctx->MediaOutMtu), mtuLimit, params.bitrate);
-	params.bitrate = mtuLimit;
-	AacConfig::WriteIe(params, ie);
-	ieLength = AacConfig::kIeLength;
 	return true;
 }
 
@@ -221,8 +219,7 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 		// Prefer the endpoint's rate so the encoder gets the PCM the stream produced, and
 		// keep the bitrate to what one media packet can carry: A2DP sends one access unit
 		// per packet, so a bitrate the MTU cannot serve would only lose frames.
-		const size_t payload =
-			(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+		const size_t payload = MediaSelectionPayload(ctx);
 		if (!AacConfig::Select(remoteIe, remoteIeLength, ctx->PinSampleRate, preference.aacBitrate,
 							  configIe, static_cast<uint8_t>(ctx->PinChannels), payload))
 		{
@@ -277,8 +274,7 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 			}
 			// LDAC is specified around 2-DH5 packets; a link whose payload is smaller cannot
 			// carry it, and the encoder would spend the stream cutting frames to fit.
-			const size_t ldacPayload =
-				(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+			const size_t ldacPayload = MediaSelectionPayload(ctx);
 			if (ldacPayload < Ldac::kMinMtuBytes)
 			{
 				OA2DP_WARN(ctx, "AVDTP", "the link carries %u bytes per packet, LDAC needs %u",
@@ -554,8 +550,7 @@ uint8_t ValidateConfig(void* context, Avdtp::CodecType codec, const uint8_t* ie,
 			{
 				return static_cast<uint8_t>(Avdtp::ErrorCode::NotSupportedCodecType);
 			}
-			const size_t ldacPayload =
-				(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+			const size_t ldacPayload = MediaSelectionPayload(ctx);
 			if (ldacPayload < Ldac::kMinMtuBytes)
 			{
 				return static_cast<uint8_t>(Avdtp::ErrorCode::UnsupportedConfiguration);
@@ -636,8 +631,7 @@ uint8_t ValidateConfig(void* context, Avdtp::CodecType codec, const uint8_t* ie,
 		return static_cast<uint8_t>(Avdtp::ErrorCode::NotSupportedChannels);
 	}
 	// A bitrate whose frames do not fit one media packet would only lose frames.
-	const size_t payload =
-		(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaMaxMtu) - Rtp::kHeaderSize;
+	const size_t payload = MediaSelectionPayload(ctx);
 	if (params.bitrate > AacConfig::MaxBitrateForMtu(payload, params.sampleRate))
 	{
 		return static_cast<uint8_t>(Avdtp::ErrorCode::NotSupportedBitRate);

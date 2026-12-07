@@ -10,7 +10,7 @@ namespace {
 
 struct TestRing {
 	alignas(64) uint8_t header[sizeof(RingHeader)];
-	alignas(64) uint8_t data[1024];
+	alignas(64) uint8_t data[4096]; // two records of the largest size
 	RingBufferView view;
 
 	TestRing()

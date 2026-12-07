@@ -37,10 +37,13 @@ constexpr uint32_t kControlAddressChars = 12;
 constexpr GUID kControlArrivalInterface = {
 	0x9f710239, 0x3d1c, 0x472d, {0xac, 0xd1, 0x25, 0x9c, 0x64, 0xb0, 0x9b, 0x69}};
 
-// A2DP media channel MTU (L2CAP out MTU used by the driver) and the largest
-// AAC/LATM payload that fits in one RTP packet. driver/Driver.h derives its
+// The largest A2DP media channel MTU (L2CAP out MTU) the driver accepts, and the largest
+// AAC/LATM payload that fits in one RTP packet at it. 1300 is where every codec here reaches its
+// ceiling: AAC at 320 kbps and 44.1 kHz averages 928 bytes a frame and needs the encoder's
+// overshoot headroom on top (AacConfig::kMediaHeadroom); a larger MTU would only make SBC packets
+// longer. A sink that grants less is used at what it grants. driver/Driver.h derives its
 // MediaMaxMtu from this value, so the two sides agree.
-constexpr uint32_t kMediaMaxMtu = 895;
+constexpr uint32_t kMediaMaxMtu = 1300;
 constexpr uint32_t kMaxFramePayload = kMediaMaxMtu - static_cast<uint32_t>(Rtp::kHeaderSize);
 
 // Real time sent ahead of the clock so the sink's jitter buffer fills before it runs dry.

@@ -98,13 +98,15 @@ TEST(Aac_Select_PrefersEndpointChannels)
 }
 
 // The ceiling the media MTU sets, per endpoint rate: one packet has to hold the encoder's
-// largest frame, not its average, and the advertised capability is the encoder ceiling.
+// largest frame, not its average. At the 895 bytes most sinks grant that is 160 kbps at
+// 44.1 kHz; the largest MTU the driver accepts carries the encoder ceiling at both rates.
 TEST(Aac_LocalCapabilitiesMatchTheMediaMtu)
 {
-	const size_t payload = Ioctl::kMaxFramePayload;
-	CHECK_EQ(AacConfig::MaxBitrateForMtu(payload, 44100), uint32_t{160000});
-	CHECK_EQ(AacConfig::MaxBitrateForMtu(payload, 48000), uint32_t{192000});
-	CHECK_EQ(AacConfig::MaxBitrateForMtu(payload, 32000), uint32_t{128000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 44100), uint32_t{160000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 48000), uint32_t{192000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(895 - Rtp::kHeaderSize, 32000), uint32_t{128000});
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, 44100), AacConfig::kMaxBitrate);
+	CHECK_EQ(AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, 48000), AacConfig::kMaxBitrate);
 	CHECK_EQ(AacConfig::ReadBitrate(AacConfig::kLocalCapabilities), uint32_t{320000});
 }
 
@@ -337,16 +339,18 @@ TEST(Aac_MediaFoundation_EncodeSine)
 	CHECK_EQ(encoder->FramesPerPacket(895 - 12), size_t{1});
 }
 
-// The highest bitrate each endpoint rate is given has to fit one 895-byte media packet without
-// fragmentation, which is what the selector and the advertised ceiling promise.
+// The highest bitrate each endpoint rate is given has to fit one media packet without
+// fragmentation, which is what the selector and the advertised ceiling promise: at the 883-byte
+// payload most sinks grant, and at the largest one the driver accepts.
 TEST(Aac_MediaFoundation_EncodedFramesFitMediaPayload)
 {
 	AacCodec codec;
+	for (const size_t limit : {size_t{883}, size_t{Ioctl::kMaxFramePayload}})
 	for (const uint32_t sampleRate : {32000u, 44100u, 48000u}) {
 		Params p;
 		p.sampleRate = sampleRate;
 		p.channels = 2;
-		p.bitrate = AacConfig::MaxBitrateForMtu(Ioctl::kMaxFramePayload, sampleRate);
+		p.bitrate = AacConfig::MaxBitrateForMtu(limit, sampleRate);
 		A2dpCodecConfig cfg;
 		cfg.codec = CodecType::Aac;
 		WriteIe(p, cfg.ie);
@@ -394,6 +398,6 @@ TEST(Aac_MediaFoundation_EncodedFramesFitMediaPayload)
 		std::printf("    %u bps @ %u Hz: %zu AUs, max media payload %zu bytes\n", p.bitrate, sampleRate,
 					produced, maxPayload);
 		CHECK(produced > 900);
-		CHECK(maxPayload <= Ioctl::kMaxFramePayload);
+		CHECK(maxPayload <= limit);
 	}
 }

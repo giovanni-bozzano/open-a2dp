@@ -43,6 +43,11 @@ inline constexpr ULONG OpenA2dpPoolTag = 'pdAO';
 inline constexpr USHORT AvdtpPsm = OpenA2dp::Avdtp::kPsm;
 // Defined in OpenA2dp/Ioctl.h so the driver and the encoder service agree.
 inline constexpr USHORT MediaMaxMtu = static_cast<USHORT>(OpenA2dp::Ioctl::kMediaMaxMtu);
+// The media MTU a configuration is chosen for before the channel reports its own: AVDTP picks the
+// codec configuration before the media channel opens, and most sinks grant 895 bytes. Assuming
+// what they grant means only a sink that grants another size has its AAC bitrate re-fitted once
+// the channel opens.
+inline constexpr USHORT MediaAssumedMtu = 895;
 
 // Render endpoint formats: PCM at every rate an encoder here can take - SBC's 16, 32, 44.1
 // and 48 kHz, AAC's 32, 44.1 and 48, LDAC's 88.2 and 96 - mono and stereo, in the two depths
@@ -684,6 +689,14 @@ struct DEVICE_CONTEXT
 	UCHAR WriteBuffer[OpenA2dp::Avdtp::kMaxSignalPacket];
 };
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, GetDeviceContext)
+
+// Bytes one media packet carries after the RTP header, for choosing a configuration: the
+// channel's own MTU once it reported one, the assumed MTU before that.
+inline size_t MediaSelectionPayload(const DEVICE_CONTEXT* ctx)
+{
+	return static_cast<size_t>(ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaAssumedMtu) -
+		OpenA2dp::Rtp::kHeaderSize;
+}
 
 inline const char* OA2dpTagOf(const DEVICE_CONTEXT* ctx)
 {
