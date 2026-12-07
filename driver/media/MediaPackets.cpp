@@ -258,10 +258,12 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 	uint32_t skippedSamples = 0;
 	uint32_t flags = 0;
 	const ULONG length = ServiceReadFrame(ctx, &payload, &frameSamples, &silenceSamples, &skippedSamples, &flags);
-	if (silenceSamples != 0)
+	if (silenceSamples != 0 && AudioStreamRunning(ctx))
 	{
 		// The service could not fill this record from the ring: the gap is the listener's, so it
 		// is counted with the other losses instead of living in the service's own statistics.
+		// A paused endpoint renders nothing, and the stream that keeps its place through the pause
+		// is padded on purpose: that is the pause, not a loss, as for the SBC underrun count.
 		InterlockedAdd64(&ctx->ServiceSilenceSamples, silenceSamples);
 	}
 	// The service skipped its clock over audio the listener does not get - PCM the copy dropped

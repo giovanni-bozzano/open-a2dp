@@ -118,8 +118,9 @@ underrun, and a paused endpoint asks for no audio. `trimmed` counts the audio
 dropped from a running stream to return to live; the pre-stream trim that bounds
 the opening lead is not counted. `not copied` covers PCM the copy missed because
 it ran past the engine buffer or the ring was full, and `service silence` covers
-PCM the service had to zero-fill. Stale PCM discarded at a run or format boundary
-is not a copy loss.
+PCM the service had to zero-fill while the endpoint runs; the padding that keeps a
+paused stream's place is not a loss either. Stale PCM discarded at a run or format
+boundary is not a copy loss.
 
 ### Protect the producer
 
