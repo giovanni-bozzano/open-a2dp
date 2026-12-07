@@ -345,10 +345,8 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		// moment the report is built, because the stack changes them on its own.
 		out->linkMode = L2capQueryLinkMode(ctx);
 		out->lastWakeMs = static_cast<uint32_t>(InterlockedCompareExchange(&ctx->LinkWakeMs, 0, 0));
-		out->mediaMtu = ctx->MediaOutMtu != 0 ? ctx->MediaOutMtu : MediaAssumedMtu;
-		const size_t payloadCapacity = out->mediaMtu > Rtp::kHeaderSize
-			? static_cast<size_t>(out->mediaMtu) - Rtp::kHeaderSize
-			: 0;
+		out->mediaMtu = ctx->MediaOutMtu;
+		const size_t payloadCapacity = MediaSelectionPayload(ctx);
 		out->bitrateLimit =
 			payloadCapacity != 0 ? AacConfig::MaxBitrateForMtu(payloadCapacity, sampleRate) : 0;
 		// SBC PCM capabilities are the baseline, not the AAC capability set or Windows mix format.

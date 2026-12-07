@@ -44,6 +44,9 @@ constexpr GUID kControlArrivalInterface = {
 // longer. A sink that grants less is used at what it grants. driver/Driver.h derives its
 // MediaMaxMtu from this value, so the two sides agree.
 constexpr uint32_t kMediaMaxMtu = 1300;
+// The media MTU a configuration is chosen for until the channel reports its own: AVDTP picks the
+// codec configuration before the media channel opens, and most sinks grant 895 bytes.
+constexpr uint32_t kMediaAssumedMtu = 895;
 constexpr uint32_t kMaxFramePayload = kMediaMaxMtu - static_cast<uint32_t>(Rtp::kHeaderSize);
 
 // Real time sent ahead of the clock so the sink's jitter buffer fills before it runs dry.
@@ -346,9 +349,9 @@ struct Status {
 	uint32_t negotiatedCodec;
 	uint32_t preferenceFlags; // kPreference*
 	uint32_t preferenceCodec; // kCodec*
-	// Media channel MTU in use (the negotiated L2CAP MTU, or the largest the driver asks
-	// for while no channel is open) and the AAC bitrate that MTU carries at the endpoint's
-	// sample rate. The bitrate limit is independent of the codec in use.
+	// The media channel MTU the sink granted, 0 while no channel is open, and the AAC bitrate
+	// one packet carries at the endpoint's sample rate: at that MTU, or at kMediaAssumedMtu
+	// before a channel reported one. The bitrate limit is independent of the codec in use.
 	uint32_t mediaMtu;
 	uint32_t bitrateLimit;
 	// Formats the sink advertised in the last discovery, 0 until one ran: a bit per SBC rate

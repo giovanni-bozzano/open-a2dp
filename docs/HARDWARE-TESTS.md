@@ -284,8 +284,9 @@ it), reattach.
    restores the driver defaults (bitpool 53, the selector's own frame order).
 5. While AAC streams, `OpenA2dpCtl codec aac --bitrate 128000`: same in-place path, and
    `status` reports 128000 bps; a sink advertising less gets its maximum.
-6. `OpenA2dpCtl status`: the media line reads `media MTU <n> B, <n - 12> B payload; AAC up to
-   <ceiling> bps`, where `<n>` is what the sink granted, up to 1300. At 895 the ceiling is
+6. `OpenA2dpCtl status`: the media line reads `media MTU <n> B granted by the sink (up to
+   1300 accepted), <n - 12> B payload; AAC up to <ceiling> bps`, or `no media channel yet;
+   configured for 895 B` before the channel opens. At 895 the ceiling is
    160000 at a 44.1 kHz endpoint and 192000 at 48 kHz; at 1300 it is 320000 at both. That
    is the MTU-derived limit the driver enforces on every negotiation.
 7. `OpenA2dpCtl codec aac --bitrate 320000`: expect the media line to settle on the

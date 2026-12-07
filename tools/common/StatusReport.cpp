@@ -58,18 +58,22 @@ std::string Format(const char* format, ...)
 	return buffer;
 }
 
-// What the media channel can carry, which is what a codec has to fit into one packet.
+// What the media channel can carry, which is what a codec has to fit into one packet: the MTU the
+// sink granted, or before a channel opened the one a configuration is chosen for.
 void AppendMediaMtu(std::string& text, const Ioctl::Status& status)
 {
 	if (status.mediaMtu == 0)
 	{
-		AppendLine(text, "media MTU", "not reported yet");
+		AppendLine(text, "media MTU",
+				   Format("no media channel yet; configured for %u B (AAC up to %u bps)", Ioctl::kMediaAssumedMtu,
+						  status.bitrateLimit));
 		return;
 	}
 	const uint32_t payload =
 			status.mediaMtu > Rtp::kHeaderSize ? status.mediaMtu - static_cast<uint32_t>(Rtp::kHeaderSize) : 0;
 	AppendLine(text, "media MTU",
-			   Format("%u B, %u B payload; AAC up to %u bps", status.mediaMtu, payload, status.bitrateLimit));
+			   Format("%u B granted by the sink (up to %u accepted), %u B payload; AAC up to %u bps",
+					  status.mediaMtu, Ioctl::kMediaMaxMtu, payload, status.bitrateLimit));
 }
 
 void AppendCodec(std::string& text, const Ioctl::Status& status)
