@@ -330,8 +330,8 @@ static void BeginFormatSwitch(DEVICE_CONTEXT* ctx)
 
 // Configures the SEP of the stream that was just closed for the format the endpoint runs at.
 // False when the SEP is no longer known or the request could not be sent, which leaves the
-// caller to rediscover; a refused configuration fails the session, and the retry flag makes
-// the next event rediscover as well.
+// caller to configure the desired codec again; a refused configuration fails the session, and
+// the retry flag makes the next event rediscover.
 static bool ReconfigureClosedStream(DEVICE_CONTEXT* ctx)
 {
 	ctx->FormatSwitchPending = FALSE;
@@ -351,10 +351,6 @@ static bool ReconfigureClosedStream(DEVICE_CONTEXT* ctx)
 		ctx->PinSampleRate, static_cast<unsigned>(ctx->PinChannels));
 	ctx->CodecSwitchWanted = TRUE;
 	Transmit(ctx, length);
-	// The media channel stays open across this CLOSE, so nothing else says the stream came
-	// back: the endpoint edge is what starts it again when audio plays, and leaves it
-	// suspended when it does not.
-	InterlockedExchange(&ctx->EndpointStreamPending, 1);
 	return true;
 }
 
@@ -488,7 +484,7 @@ static void ContinueReconfigure(DEVICE_CONTEXT* ctx)
 
 // A codec or parameter selection input changed (SET_PREFERENCE or REGISTER_ENCODER).
 // Every session transition re-runs the work item, so the decision waits for a settled
-// state: a different codec closes and rediscovers, while changed parameters are applied
+// state: a different codec closes and is configured again, while changed parameters are applied
 // in place. Any other outcome drops the request. Both handshakes are resumed through
 // their phase flag, because the latched event is consumed when the command goes out
 // and no new event marks the response.
@@ -509,7 +505,7 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 			{
 				return;
 			}
-			OA2DP_WARN(ctx, "Signaling", "the closed stream cannot be configured again; rediscovering");
+			OA2DP_WARN(ctx, "Signaling", "the closed stream's SEP cannot be configured at the new format");
 		}
 		// Only this CLOSE was meant to re-configure the SEP; anything else that settles the
 		// session (a media retry, a failed close) must not carry the flag into a later switch.
