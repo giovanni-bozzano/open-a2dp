@@ -489,12 +489,22 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			{
 				// Another codec pins another stored format, so the listed formats follow it in
 				// place; a list that did not move logs and notifies nothing.
+				const ULONG listedBefore = ctx->FormatsListed;
+				const ULONG firstBefore = ctx->FirstListedIndex;
 				const NTSTATUS formatStatus = AudioApplyEndpointFormats(ctx);
 				if (!NT_SUCCESS(formatStatus))
 				{
 					OA2DP_WARN(ctx, "Service",
 							   "applying the endpoint formats after the codec change failed 0x%08X",
 							   formatStatus);
+				}
+				// Windows keeps the format it cached for the endpoint, so a running stream stays
+				// at the old one until the endpoint is rebuilt - as for SET_ENDPOINT_FORMAT. A
+				// forced aptX HD lists only 24-bit formats, and without the rebuild the stream
+				// stays at 16-bit, where HD cannot run and the codec never changes.
+				if (ctx->FormatsListed != listedBefore || ctx->FirstListedIndex != firstBefore)
+				{
+					AudioRestartRenderStream(ctx);
 				}
 			}
 			if (selectionChanged || parametersAffectStream)
