@@ -260,20 +260,21 @@ ULONG BuildServicePacket(DEVICE_CONTEXT* ctx, uint32_t& samples)
 		// is counted with the other losses instead of living in the service's own statistics.
 		InterlockedAdd64(&ctx->ServiceSilenceSamples, silenceSamples);
 	}
-	// The service skipped its clock over PCM the copy discarded after a stall: the timeline moves
-	// past the gap here, at the record it precedes, whether or not this packet goes out.
+	// The service skipped its clock over audio the listener does not get - PCM the copy dropped
+	// after a stall, or a frame too large for one packet: the timeline moves past the gap here,
+	// at the record it precedes, whether or not this packet goes out.
+	const bool streamStart = ctx->MediaSamplesSent == 0;
 	ctx->RtpTimestamp += skippedSamples;
 	ctx->MediaSamplesSent += skippedSamples;
-	// The encoder moved its clock past PCM the driver dropped after a stall. That is a gap the
-	// listener hears and audio the pacer will not ask for again, so it belongs in the log next to
-	// the trim it came with: without it a stream that keeps skipping looks like a slow codec.
-	if (skippedSamples != 0 && ctx->ActiveSampleRate != 0)
+	// The gap belongs in the log, or a stream that keeps skipping looks like a slow codec. The
+	// first record of a stream only carries where it picked up its lead, which is not a gap.
+	if (skippedSamples != 0 && !streamStart && ctx->ActiveSampleRate != 0)
 	{
 		const ULONGLONG now = KeQueryInterruptTime();
 		if (now - ctx->SkipLogTime >= UnderrunLogInterval)
 		{
 			ctx->SkipLogTime = now;
-			OA2DP_WARN(ctx, "Media", "%s skipped %u ms of its clock (the stream was held off)",
+			OA2DP_WARN(ctx, "Media", "%s skipped %u ms of its clock (a stall, or a frame too large for a packet)",
 				CodecValueName(ctx->ActiveCodec), skippedSamples * 1000 / ctx->ActiveSampleRate);
 		}
 	}
