@@ -568,6 +568,8 @@ struct DEVICE_CONTEXT
 	// across streams - status reports everything since the endpoint appeared or the last
 	// RESET_COUNTERS, so a fault that stopped is still visible as a count that stops growing.
 	ULONGLONG AudioTrimmedBytes;
+	// Interrupt time of the last logged PCM trim, so the log stays bounded. AudioLock.
+	ULONGLONG PcmTrimLogTime;
 	OpenA2dp::RingHeader* PcmRingHeader;
 	UCHAR* PcmRingData;
 

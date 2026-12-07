@@ -206,9 +206,19 @@ void CopyConsumedLocked(DEVICE_CONTEXT* ctx, ULONGLONG position)
 								ctx->PcmTrimStrikes))
 		{
 			const uint32_t dropped = PcmBacklog::Trim(ring, target, frameBytes);
-			if (!firstAudio)
+			if (!firstAudio && dropped != 0)
 			{
 				ctx->AudioTrimmedBytes += dropped;
+				// Logged like a frame trim, so a trim can be put next to the send, render or
+				// service gap that caused it instead of only moving a counter.
+				const ULONGLONG now = KeQueryInterruptTime();
+				if (now - ctx->PcmTrimLogTime >= 10000000ull)
+				{
+					ctx->PcmTrimLogTime = now;
+					OA2DP_WARN(ctx, "Audio", "dropped %u ms of buffered PCM to stay live",
+						static_cast<unsigned>(static_cast<uint64_t>(dropped) * 1000 /
+							(static_cast<uint64_t>(ctx->PinSampleRate) * frameBytes)));
+				}
 			}
 		}
 
