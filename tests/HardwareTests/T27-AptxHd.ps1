@@ -32,7 +32,7 @@ Start-HwTest -Id 'T27' -Title 'aptX HD end to end and back to SBC' -Level 'assis
         Assert-CtlOk (Invoke-Ctl 'codec' 'sbc') 'forcing SBC mid-stream' | Out-Null
         Assert-Streaming -Codec 'SBC' -TimeoutSec 45 | Out-Null
         Assert-PacketsAdvancing | Out-Null
-        Confirm-Operator 'Did playback continue through the switch to SBC, without a silence and without a reconnect?'
+        Confirm-Operator 'Did playback continue through the 24-bit to 16-bit change, without a silence and without a reconnect?'
         Write-Note 'forcing aptX HD on a sink that does not advertise it needs a second sink; not run here'
         Assert-CtlOk (Invoke-Ctl 'codec' 'auto') 'restoring the automatic preference' | Out-Null
         Stop-Audio

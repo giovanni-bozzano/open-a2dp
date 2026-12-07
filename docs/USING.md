@@ -186,7 +186,7 @@ carries.
 
 | Change | What happens |
 |---|---|
-| Codec | The stream closes and configures the new codec on the same connection; the sink stays connected and playback continues in the stream Windows is already running. Only a codec whose rates differ from the listed ones rebuilds the endpoint, with the jack unplugged briefly |
+| Codec | The stream closes and configures the new codec on the same connection; the sink stays connected. A codec that lists other PCM formats (aptX HD lists only 24-bit) also reports the jack unplugged briefly, so Windows reopens the endpoint at them |
 | A parameter that keeps the codec | Suspend, reconfigure, start; a refused reconfigure falls back to close and rediscover |
 | A parameter of a codec not playing | Stored only; the running stream is untouched |
 | PCM format | The listed formats are rebuilt and the jack is reported unplugged briefly; Windows rebuilds the endpoint and the stream renegotiates |

@@ -269,22 +269,13 @@ Ioctl::Preference StoredPreference(_In_ DEVICE_CONTEXT* ctx)
 	return preference;
 }
 
-// True while aptX HD can run here at all: a provider is registered and this connection's
-// discovery found the codec. Deliberately independent of the preference, because the endpoint
-// keeps its 24-in-32 formats listed while this holds: a codec choice must not rebuild the
-// endpoint, or choosing HD would have to restart the stream it is meant to keep playing.
-bool HdRunnable(_In_ DEVICE_CONTEXT* ctx)
-{
-	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
-	return ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd) &&
-		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxHd)) != 0;
-}
-
-// True while the 24-in-32 formats are what the endpoint leads with: HD can run and the user has
-// not pinned another codec.
+// True while the 24-in-32 formats can be offered: an aptX HD provider is registered, this
+// connection's discovery found the codec, and the user has not pinned another codec.
 bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 {
-	if (!HdRunnable(ctx))
+	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
+	if ((sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxHd)) == 0 ||
+		!ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd))
 	{
 		return false;
 	}
@@ -349,7 +340,6 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 			static_cast<uint8_t>((InterlockedCompareExchange(&ctx->SinkLdacCapabilities, 0, 0) >> 8) & 0xFF);
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
 	const bool hdAvailable = HdFormatsAvailable(ctx);
-	const bool hdRunnable = HdRunnable(ctx);
 	// Classic aptX needs a registered provider and this connection's advertisement; its 16-bit
 	// formats follow it just like SBC's, because it is another way to play them.
 	const bool aptxAvailable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptx) &&
@@ -389,10 +379,8 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 		if (AudioRenderValidBitsAt(i) == AptxHd::kBitsPerSample)
 		{
 			// 24-in-32 is listed while an encoder that reads it - or narrows it - can run: HD
-			// takes it as it is, classic aptX, LDAC and the kernel SBC path narrow it per sample.
-			// The preference does not take the depth away: a codec choice that moved the list
-			// would rebuild the endpoint, and the stream with it.
-			const bool hdOk = stereo && aptxBit != 0 && hdRunnable && (hdFormats & aptxBit) != 0;
+			// takes it as it is, classic aptX and LDAC narrow it per sample.
+			const bool hdOk = stereo && aptxBit != 0 && hdAvailable && (hdFormats & aptxBit) != 0;
 			if (forcedHd && hdAvailable)
 			{
 				keep = hdOk;
@@ -409,6 +397,11 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 			{
 				keep = hdOk || ldacOk;
 			}
+		}
+		else if (forcedHd && hdAvailable)
+		{
+			// The stream will run HD, so only its own 24-bit formats stay listed.
+			keep = false;
 		}
 		else if (forcedAptx && aptxAvailable)
 		{
@@ -580,8 +573,7 @@ NTSTATUS AudioApplyEndpointFormats(_In_ DEVICE_CONTEXT* ctx)
 	// Windows opens the shared-mode stream with the first listed format and ignores the
 	// Sound-settings pick, so a pinned format is offered alone: listing it first is enough
 	// for the engine to use it but leaves the other formats selectable, which is how the pick
-	// ends up ignored. With no selection every sink-supported format stays listed, at both
-	// depths; the codec that runs narrows the 24-in-32 ones it cannot read.
+	// ends up ignored. With no selection every sink-supported format stays listed.
 	// The codec in use decides which stored format this endpoint offers: with one forced, its
 	// own entry; an automatic choice leaves every format the runnable codecs can play listed,
 	// so whichever codec the sink ends up with plays the endpoint's own format.
@@ -596,24 +588,7 @@ NTSTATUS AudioApplyEndpointFormats(_In_ DEVICE_CONTEXT* ctx)
 		selectedChannels = ctx->CodecChannels[pinnedCodec];
 		KeReleaseSpinLock(&ctx->AudioLock, irql);
 	}
-	// Windows opens the endpoint at the first listed format, so the depth it leads with is what
-	// decides whether aptX HD can run without rebuilding the endpoint. While HD can run the
-	// 24-in-32 stereo entries lead, and every other codec narrows them - the kernel SBC path and
-	// the service both do - so choosing HD is a codec switch under the stream that is already
-	// playing, not a new endpoint format that has to restart it.
 	ULONG startIndex = FirstListed(desired);
-	if (selectedRate == 0 && HdRunnable(ctx))
-	{
-		for (ULONG i = 0; i < AudioRenderFormatCount; ++i)
-		{
-			if ((desired & (1u << i)) != 0 && AudioRenderChannelsAt(i) == 2 &&
-				AudioRenderValidBitsAt(i) == AptxHd::kBitsPerSample)
-			{
-				startIndex = i;
-				break;
-			}
-		}
-	}
 	if (selectedRate != 0)
 	{
 		const USHORT listedDepth = HdFormatsAvailable(ctx) ? AptxHd::kBitsPerSample : 16;
