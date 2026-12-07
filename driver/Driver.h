@@ -720,15 +720,6 @@ inline void OA2dpNoteGapMs(ULONGLONG& last, volatile LONG& worstMs, ULONGLONG no
 	last = now;
 }
 
-// Keeps the worst millisecond figure seen since the counters were reset; every figure starts at 0.
-inline void OA2dpNoteWorstMs(uint32_t ms, volatile LONG& worstMs)
-{
-	if (ms > static_cast<uint32_t>(worstMs))
-	{
-		worstMs = static_cast<LONG>(ms);
-	}
-}
-
 // l2cap/
 _IRQL_requires_(PASSIVE_LEVEL)
 NTSTATUS L2capInitialize(_In_ DEVICE_CONTEXT* ctx);

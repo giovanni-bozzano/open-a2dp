@@ -280,8 +280,16 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 		const ULONGLONG now = KeQueryInterruptTime();
 		const LatencyBudget::SendGap gap =
 			LatencyBudget::SplitSendGap(ctx->MediaSendStarted, ctx->MediaSend.CompletedAt, now);
-		OA2dpNoteWorstMs(gap.transportMs, ctx->WorstSendTransportMs);
-		OA2dpNoteWorstMs(gap.resumeMs, ctx->WorstSendResumeMs);
+		// The worst send is kept whole: its two parts are the ones of that same send, so they add
+		// up to it and say which wait made it the worst. Separate maxima could come from different
+		// sends and blame the link for a stall the machine caused, or the reverse.
+		const ULONGLONG sendMs = now > ctx->MediaSendStarted ? (now - ctx->MediaSendStarted) / 10000ull : 0;
+		if (sendMs > static_cast<ULONGLONG>(ctx->WorstSendMs))
+		{
+			ctx->WorstSendMs = static_cast<LONG>(sendMs);
+			ctx->WorstSendTransportMs = static_cast<LONG>(gap.transportMs);
+			ctx->WorstSendResumeMs = static_cast<LONG>(gap.resumeMs);
+		}
 		// One line an outlier, not one a packet: a starved work item would otherwise flood the
 		// debug output and slow down the very path being measured.
 		if ((gap.transportMs >= MediaSplitLogMs || gap.resumeMs >= MediaSplitLogMs) &&
@@ -291,7 +299,6 @@ void OnMediaWorkItem(_In_ WDFWORKITEM workItem)
 			OA2DP_INFO(ctx, "Media", "media send %u ms in flight, %u ms until the next run",
 				gap.transportMs, gap.resumeMs);
 		}
-		OA2dpNoteGapMs(ctx->MediaSendStarted, ctx->WorstSendMs, now);
 		ctx->MediaSendPending = FALSE;
 	}
 
