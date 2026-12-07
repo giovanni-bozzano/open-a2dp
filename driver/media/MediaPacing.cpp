@@ -22,19 +22,6 @@ uint32_t SbcPacketSamples(DEVICE_CONTEXT* ctx)
 	return static_cast<uint32_t>(frames * params.SamplesPerFrame());
 }
 
-// Every stream starts from the stored lead. A raise a previous stream needed for its own unit
-// must not outlive it: a codec whose unit is small would otherwise inherit that latency, and the
-// status would credit the raise to a codec that never asked for it. Caller must not hold
-// MediaLock.
-void ResetLeadToStored(DEVICE_CONTEXT* ctx)
-{
-	KIRQL irql;
-	KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
-	const uint32_t preferred = ctx->Preference.prerollMs;
-	KeReleaseSpinLock(&ctx->PreferenceLock, irql);
-	ctx->PacingLeadMs = Ioctl::EffectivePrerollMs(preferred);
-}
-
 // A lead shorter than one access unit cannot be served: the pacer asks for a packet's audio
 // before the producer has had an interval to fill it, so the deficit is padded with silence on
 // every packet - an underrun no sink and no amount of CPU could avoid. The lead is held at one

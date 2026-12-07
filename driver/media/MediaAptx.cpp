@@ -40,8 +40,6 @@ void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t c
 		return;
 	}
 
-	// LL sets its own fixed lead inside the lock, so the stored one is only the starting point.
-	ResetLeadToStored(ctx);
 	WdfWaitLockAcquire(ctx->MediaLock, nullptr);
 	ctx->ActiveCodec = codecValue;
 	ctx->MediaBusySince = 0;
