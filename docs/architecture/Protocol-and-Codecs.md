@@ -170,10 +170,10 @@ LDAC can run, and the PCM ring carries the depth of the stream Windows opened:
   arithmetic shift right by 8 per sample. A 24-bit stream that negotiates SBC,
   AAC or classic aptX is narrowed with a rounded, saturating conversion.
 
-Depth is not a setting. While aptX HD can run the endpoint offers every format at
-24-in-32 only, so the Windows stream format is an input to codec selection: HD
-needs that depth, and every other codec narrows it. A 16-bit entry beside it would
-let Windows keep a cached 16-bit format, where HD cannot run.
+Depth is not a setting. While aptX HD can run the endpoint leads with 24-in-32, so
+the Windows stream format is an input to codec selection: HD needs that depth, and
+every other codec narrows it. Removing the depth is left to a pinned endpoint
+format.
 
 Shared mode mixes in float, so a 24-in-32 stream makes `audiodg` convert to 24
 bits instead of 16; it does not make delivery bit-exact. aptX HD remains a lossy

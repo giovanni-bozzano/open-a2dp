@@ -877,9 +877,8 @@ void SignalingOnAudioRun(_In_ DEVICE_CONTEXT* ctx);
 // Reports the sink link state to Windows through the sink jack. Safe at PASSIVE_LEVEL.
 void AudioNotifyLinkState(_In_ DEVICE_CONTEXT* ctx);
 
-// Rebuilds the Windows endpoint by unplugging its jack for AudioJackFlapMs, which is the only
-// way Windows re-reads the formats the endpoint offers; JackFlapTimer plugs it back in. No-op
-// without a jack. Safe at PASSIVE_LEVEL.
+// Rebuilds the Windows endpoint by unplugging its jack briefly, which is the only way
+// Windows re-reads the formats the endpoint offers. Safe at PASSIVE_LEVEL.
 void AudioRestartRenderStream(_In_ DEVICE_CONTEXT* ctx);
 
 // Fills the render format table once, from DriverEntry, so endpoints added concurrently

@@ -22,20 +22,18 @@ The list is built from what the codecs and the sink can actually run:
 
 - Rates are 16, 32, 44.1, 48, 88.2 and 96 kHz, in both channel counts.
 - 44.1 kHz stereo leads, and the first entry is the default of both ACX mode
-  lists.
+  lists. While aptX HD can run, its 24-in-32 stereo entry leads instead.
 - A rate is listed only while the codec that owns it can run. SBC owns 16 and
   32 kHz, AAC owns 32 kHz, and LDAC owns 88.2 and 96 kHz. Each depends on its
   encoder being registered and the sink advertising the rate.
-- While an aptX HD provider is registered and the sink advertises the codec,
-  every format is listed at 24-in-32 only, and every other codec narrows it.
-  Windows keeps the format it cached for the endpoint while that format stays
-  listed, so a 16-bit entry beside the wide one would keep a 16-bit stream open
-  where HD cannot run. Otherwise the 16-bit set follows the sink's SBC
-  capabilities, or its aptX or LDAC capabilities where SBC cannot play the
-  format, and 24-in-32 stereo entries are added while LDAC can run.
-- A forced codec narrows the rates to what that codec can carry. It never changes
-  the depth. Codec parameters never narrow the list; only the endpoint format
-  setting pins one format.
+- 16-bit entries and 24-in-32 stereo entries are listed together. The 24-bit set
+  exists while an aptX HD provider is registered and the sink advertises the
+  codec; the 16-bit set follows the sink's SBC capabilities, or its aptX or LDAC
+  capabilities where SBC cannot play the format.
+- A forced codec narrows the rates to what that codec can carry. It never removes
+  a depth, so choosing a codec leaves the listing as it is unless the codecs
+  differ in rates. Codec parameters never narrow the list; only the endpoint
+  format setting pins one format.
 
 Discovery edits the list in place with `AcxDataFormatListRemoveDataFormat` and
 `AcxDataFormatListAddDataFormat`, and ACX notifies the pin's format change so
@@ -121,7 +119,7 @@ settings themselves are listed in [Using OpenA2DP](../USING.md#settings).
 
 | Change | Path |
 |---|---|
-| Codec | The stream closes and configures the new codec on the same connection; the sink keeps its connection. The endpoint keeps the format Windows runs unless the new codec cannot carry it; only then is the endpoint rebuilt |
+| Codec | The stream closes and configures the new codec on the same connection; the sink keeps its connection and the endpoint keeps its formats, so the player keeps the stream Windows is already running. Only a codec whose rates differ rebuilds the endpoint |
 | A parameter that keeps the codec | SUSPEND to `Open`, RECONFIGURE with the selected SEP, START |
 | A parameter of a codec not running | Stored only; the running stream is untouched |
 | PCM format | The listed formats are rebuilt, the jack is reported unplugged briefly, Windows rebuilds the endpoint, and the new stream renegotiates |
@@ -130,15 +128,14 @@ settings themselves are listed in [Using OpenA2DP](../USING.md#settings).
 A refused RECONFIGURE, a refused suspend or an unknown sink configuration falls
 back to CLOSE and rediscovery.
 
-A list that drops the format Windows holds needs the jack flap, because neither a
-new list nor a pin format-change notification moves a stream off a cached format.
-Windows closes the stream at the old format, rebuilds the endpoint at the new one,
-and the pin takes the new stream and renegotiates. A list that still offers the
-held format is not rebuilt: a codec choice only narrows rates and never the depth,
-so switching to aptX HD keeps the stream Windows is running and only AVDTP
-renegotiates. RECONFIGURE cannot change rate or channel count. Audio stops for the
-length of `AudioJackFlapMs` when the endpoint is rebuilt, and a player resumes when
-it reopens its stream. The sink's SEP and capabilities are remembered, so there is no discovery
+A list that moves needs the jack flap, because neither a new list nor a pin
+format-change notification moves a running stream. Windows closes the stream at
+the old format, rebuilds the endpoint at the new one, and the pin takes the new
+stream and renegotiates. A codec choice leaves the listing alone: the 24-in-32
+entries stay listed and lead, so switching to aptX HD keeps the stream Windows is
+running and only AVDTP renegotiates. RECONFIGURE cannot change rate or channel
+count. Audio stops for the length of `AudioJackFlapMs` when the endpoint is
+rebuilt, and a player resumes when it reopens its stream. The sink's SEP and capabilities are remembered, so there is no discovery
 and no reconnect; only an unknown SEP or a refused configuration falls back to
 rediscovery.
 
