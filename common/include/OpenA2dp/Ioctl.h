@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 15;
+constexpr uint32_t kAbiVersion = 16;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -281,6 +281,9 @@ struct WaitEventOut {
 	// service builds its encoder with this rather than negotiating it; 0 for every other
 	// codec.
 	uint32_t ldacQuality;
+	// 1 while Windows runs the endpoint, as of the tick this event carries. A paused endpoint
+	// renders nothing, so what the service pads meanwhile only keeps the stream's place.
+	uint32_t endpointRunning;
 };
 
 // Length of Status.sinkName, UTF-16 including the terminator. The driver captured the name
@@ -531,7 +534,7 @@ constexpr bool ValidPreference(const Preference& preference) noexcept
 static_assert(sizeof(Preference) == 48, "Preference layout is part of the driver/CLI ABI");
 
 static_assert(sizeof(RegisterEncoderOut) == 32, "RegisterEncoderOut layout is part of the ABI");
-static_assert(sizeof(WaitEventOut) == 40, "WaitEventOut layout is part of the ABI");
+static_assert(sizeof(WaitEventOut) == 44, "WaitEventOut layout is part of the ABI");
 static_assert(sizeof(SharedRings) == 48, "SharedRings layout is part of the driver/service ABI");
 static_assert(sizeof(FrameRecordHeader) == 20, "FrameRecordHeader layout is part of the ABI");
 static_assert(sizeof(Status) == 368, "Status layout is part of the driver/CLI ABI");

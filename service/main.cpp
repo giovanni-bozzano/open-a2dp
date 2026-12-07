@@ -530,6 +530,11 @@ void DeviceLoop(const std::wstring& linkName)
 		}
 
 		if (ev.events & Ioctl::kEventTick) {
+			const bool running = ev.endpointRunning != 0;
+			streamEncoder.SetEndpointRunning(running);
+			hdStreamEncoder.SetEndpointRunning(running);
+			aptxStreamEncoder.SetEndpointRunning(running);
+			ldacStreamEncoder.SetEndpointRunning(running);
 			if (streamEncoder.Active()) {
 				if (!streamEncoder.Pump(nowUs, pcmRing, frameRing, 8)) {
 					Log("[svc] AAC pump failed, stopping");

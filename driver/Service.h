@@ -56,9 +56,10 @@ void ServiceStreamStart(_In_ DEVICE_CONTEXT* ctx);
 _IRQL_requires_max_(DISPATCH_LEVEL)
 void ServiceStreamStop(_In_ DEVICE_CONTEXT* ctx);
 
-// Completes a parked WAIT_EVENT with kEventTick (called from the media work item).
+// Completes a parked WAIT_EVENT with kEventTick (called from the media work item), telling the
+// service whether Windows runs the endpoint.
 _IRQL_requires_max_(DISPATCH_LEVEL)
-void ServiceTick(_In_ DEVICE_CONTEXT* ctx);
+void ServiceTick(_In_ DEVICE_CONTEXT* ctx, bool endpointRunning);
 
 // Consumes one frame record. Returns the payload length and points *payload into the
 // device scratch buffer (valid until the next call), or 0 when no record is available.

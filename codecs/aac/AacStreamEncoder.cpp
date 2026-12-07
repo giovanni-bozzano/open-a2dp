@@ -82,6 +82,7 @@ bool AacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AacStr
 	// beginning of playback, so what the ring holds is the first audio this stream has to encode.
 	leadSilence_ = 0;
 	leadKnown_ = false;
+	endpointRunning_ = true;
 	pendingSkip_ = 0;
 	discontinuity_ = true;
 	active_ = true;
@@ -130,8 +131,8 @@ bool AacStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferView&
 	const uint64_t buffered = pcm.ReadableBytes() / ringBytesPerSample_;
 	const uint64_t lead = PrerollSamples(params_);
 	if (!leadKnown_ || LatencyBudget::Stalled(due, buffered + leadSilence_, lead, samplesPerFrame_, params_.sampleRate)) {
-		// The stream picks up at the lead - at its start, and after a stall in which the driver
-		// trimmed what this one could not read - instead of padding the gap back with silence. The
+		// The stream picks up at the lead - at its start, when the endpoint runs again after a pause,
+		// and after a stall in which the driver trimmed what this one could not read - instead of padding the gap back with silence. The
 		// next record carries the skip, so the driver moves the RTP timestamp past it.
 		const LatencyBudget::Restart restart = LatencyBudget::RestartAt(due, buffered, lead);
 		producedSamples_ += restart.skipSamples;
@@ -185,8 +186,9 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 	}
 
 	stats_.pcmBytes += available;
-	// The lead is silence on purpose; only what the ring could not supply after it is a gap.
-	const uint32_t silenceSamples = samplesPerFrame_ - lead - availableSamples;
+	// The lead is silence on purpose; only what the ring could not supply after it is a gap, and
+	// only while the endpoint runs: a paused one has nothing to supply.
+	const uint32_t silenceSamples = endpointRunning_ ? samplesPerFrame_ - lead - availableSamples : 0;
 	stats_.silenceSamples += silenceSamples;
 
 	// The encoder may hold this block's access unit for several calls, so its timing is queued

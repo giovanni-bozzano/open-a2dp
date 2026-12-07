@@ -221,12 +221,13 @@ void TickService(DEVICE_CONTEXT* ctx, bool tick)
 	const uint32_t limit = ctx->ActiveSampleRate * limitMs / 1000;
 	const bool due = unit == 0 || ctx->ActiveSampleRate == 0 ||
 		TargetSamples(ctx, ctx->ActiveSampleRate) >= ctx->MediaSamplesSent + queued + unit;
+	const bool running = AudioStreamRunning(ctx);
 	if (due && queued < limit)
 	{
-		ServiceTick(ctx);
+		ServiceTick(ctx, running);
 	}
 
-	if (!AudioStreamRunning(ctx))
+	if (!running)
 	{
 		// A paused endpoint has nothing to encode, so the frames the service did not produce are
 		// a pause and not a gap; moving the reference keeps the idle span from counting against

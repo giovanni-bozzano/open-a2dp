@@ -84,7 +84,8 @@ or reduce a bitrate whose frames do not fit.
 - A latched event returns immediately; otherwise the request parks.
 - While a service-encoded codec streams, the media timer completes it with
   `kEventTick`. It is raised only when a whole access unit is due beyond what the
-  service has already produced, so a wake always has audio to encode.
+  service has already produced, so a wake always has audio to encode. The tick
+  carries `endpointRunning`, whether Windows runs the endpoint.
 - `kEventStreamStart` and `kEventStreamStop` carry the negotiated codec, rate,
   channels, bitrate and depth. The service configures its encoder before the
   first tick.
@@ -181,6 +182,13 @@ reported. A stream that falls further behind than the lead with its audio gone
 restarts its lead: the clock skips the gap and the next record's
 `skippedSamples` carries it, so the sink hears one gap instead of a burst of
 silence that plays late for the rest of the stream.
+
+While the endpoint is paused inside the pause grace the stream keeps its place:
+the blocks it pads are the pause, not a gap, and are not reported as silence.
+When the endpoint runs again the stream restarts its lead in front of the new
+audio, as at its start. Its clock ran on through the pause, so continuing from
+wherever the padding left it would pad the first blocks of the new audio and
+leave the sink no margin for the copy's jitter afterwards.
 
 The driver only drains the frame ring, one packet per media-clock tick or send
 completion. Both sides derive the clock from the same PCM, so the endpoint and

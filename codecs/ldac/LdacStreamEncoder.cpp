@@ -75,6 +75,7 @@ bool LdacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const LdacS
 	// beginning of playback, so what the ring holds is the first audio this stream has to encode.
 	leadSilence_ = 0;
 	leadKnown_ = false;
+	endpointRunning_ = true;
 	pendingSkip_ = 0;
 	discontinuity_ = true;
 	active_ = true;
@@ -124,8 +125,8 @@ bool LdacStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferView
 	const uint64_t buffered = pcm.ReadableBytes() / ringSampleBytes_;
 	const uint64_t lead = PrerollSamples(params_);
 	if (!leadKnown_ || LatencyBudget::Stalled(due, buffered + leadSilence_, lead, samplesPerFrame_, params_.sampleRate)) {
-		// The stream picks up at the lead - at its start, and after a stall in which the driver
-		// trimmed what this one could not read - instead of padding the gap back with silence. The
+		// The stream picks up at the lead - at its start, when the endpoint runs again after a pause,
+		// and after a stall in which the driver trimmed what this one could not read - instead of padding the gap back with silence. The
 		// next record carries the skip, so the driver moves the RTP timestamp past it.
 		const LatencyBudget::Restart restart = LatencyBudget::RestartAt(due, buffered, lead);
 		producedSamples_ += restart.skipSamples;
@@ -158,8 +159,8 @@ bool LdacStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& frames
 	pcmTrim_.NoteRead(available);
 	stats_.pcmBytes += available;
 	// Saved for the record this unit ends up in, which may be a later call's output. The lead is
-	// silence on purpose, not a gap.
-	const uint32_t silence = samplesPerFrame_ - lead - available / ringSampleBytes_;
+	// silence on purpose, not a gap, and so is the padding of a paused endpoint.
+	const uint32_t silence = endpointRunning_ ? samplesPerFrame_ - lead - available / ringSampleBytes_ : 0;
 	pendingSilence_ += silence;
 	stats_.silenceSamples += silence;
 

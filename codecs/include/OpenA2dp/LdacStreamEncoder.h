@@ -69,6 +69,16 @@ public:
 
 	bool Active() const noexcept { return active_; }
 
+	// Whether Windows runs the endpoint (AacStreamEncoder::SetEndpointRunning): units padded
+	// while it is paused keep the stream's place, and a run restarts the lead.
+	void SetEndpointRunning(bool running) noexcept
+	{
+		if (running && !endpointRunning_) {
+			leadKnown_ = false;
+		}
+		endpointRunning_ = running;
+	}
+
 	// Total PCM samples (per channel) that must have been encoded by `nowUs`.
 	uint64_t TargetSamples(uint64_t nowUs) const noexcept;
 
@@ -94,6 +104,7 @@ private:
 	// Silence still owed in front of the first audio, set when the stream (re)starts its lead.
 	uint64_t leadSilence_ = 0;
 	bool leadKnown_ = false;
+	bool endpointRunning_ = true;
 	// Clock skipped at a (re)start that the next record carries for the RTP timestamp.
 	uint32_t pendingSkip_ = 0;
 	PcmBacklog::TrimWatch pcmTrim_;

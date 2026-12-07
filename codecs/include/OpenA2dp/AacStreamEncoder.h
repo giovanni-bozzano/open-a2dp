@@ -73,6 +73,19 @@ public:
 
 	bool Active() const noexcept { return active_; }
 
+	// Whether Windows runs the endpoint, from the tick that wakes the next Pump. A paused endpoint
+	// renders nothing, so the blocks padded meanwhile keep the stream's place rather than open a
+	// gap. When it runs again the stream restarts its lead in front of the new audio, as at its
+	// start: the clock kept running through the pause, and resuming from wherever the padding
+	// left it would spend the sink's margin on the first blocks of the new audio.
+	void SetEndpointRunning(bool running) noexcept
+	{
+		if (running && !endpointRunning_) {
+			leadKnown_ = false;
+		}
+		endpointRunning_ = running;
+	}
+
 	// Total PCM samples (per channel) that must have been encoded by `nowUs`,
 	// including the preroll. Exposed for logging and tests.
 	uint64_t TargetSamples(uint64_t nowUs) const noexcept;
@@ -109,6 +122,7 @@ private:
 	// Silence still owed in front of the first audio, set when the stream (re)starts its lead.
 	uint64_t leadSilence_ = 0;
 	bool leadKnown_ = false;
+	bool endpointRunning_ = true;
 	// Clock skipped at a (re)start that the next record carries for the RTP timestamp.
 	uint32_t pendingSkip_ = 0;
 	PcmBacklog::TrimWatch pcmTrim_;

@@ -37,8 +37,12 @@ void ServiceStreamStop(_In_ DEVICE_CONTEXT* ctx)
 
 // A tick is a lifecycle event like any other for the parked waiter: it gets the latched
 // events plus kEventTick, which is exactly what ReleaseWait does.
-void ServiceTick(_In_ DEVICE_CONTEXT* ctx)
+void ServiceTick(_In_ DEVICE_CONTEXT* ctx, bool endpointRunning)
 {
+	KIRQL irql;
+	KeAcquireSpinLock(&ctx->WaitLock, &irql);
+	ctx->WaitState.endpointRunning = endpointRunning ? 1 : 0;
+	KeReleaseSpinLock(&ctx->WaitLock, irql);
 	ReleaseWait(ctx, Ioctl::kEventTick);
 }
 

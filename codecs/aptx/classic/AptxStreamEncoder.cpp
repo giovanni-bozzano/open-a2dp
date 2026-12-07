@@ -93,6 +93,7 @@ bool AptxStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AptxS
 	// beginning of playback, so what the ring holds is the first audio this stream has to encode.
 	leadSilence_ = 0;
 	leadKnown_ = false;
+	endpointRunning_ = true;
 	pendingSkip_ = 0;
 	discontinuity_ = true;
 	active_ = true;
@@ -142,8 +143,8 @@ bool AptxStreamEncoder::Pump(uint64_t nowUs, RingBufferView& pcm, RingBufferView
 	const uint64_t buffered = pcm.ReadableBytes() / ringSampleBytes_;
 	const uint64_t lead = PrerollSamples(params_);
 	if (!leadKnown_ || LatencyBudget::Stalled(due, buffered + leadSilence_, lead, spanSamples_, params_.sampleRate)) {
-		// The stream picks up at the lead - at its start, and after a stall in which the driver
-		// trimmed what this one could not read - instead of padding the gap back with silence. The
+		// The stream picks up at the lead - at its start, when the endpoint runs again after a pause,
+		// and after a stall in which the driver trimmed what this one could not read - instead of padding the gap back with silence. The
 		// next record carries the skip, so the driver moves the RTP timestamp past it.
 		const LatencyBudget::Restart restart = LatencyBudget::RestartAt(due, buffered, lead);
 		producedSamples_ += restart.skipSamples;
@@ -181,9 +182,10 @@ bool AptxStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& frames
 	const uint32_t readSamples = available / ringSampleBytes_;
 	stats_.pcmBytes += available;
 	// Saved for the record these samples end up in, which may be the next call's. The lead is
-	// silence on purpose, not a gap.
-	pendingSilence_ += spanSamples_ - lead - readSamples;
-	stats_.silenceSamples += spanSamples_ - lead - readSamples;
+	// silence on purpose, not a gap, and so is the padding of a paused endpoint.
+	const uint32_t silence = endpointRunning_ ? spanSamples_ - lead - readSamples : 0;
+	pendingSilence_ += silence;
+	stats_.silenceSamples += silence;
 
 	const uint32_t totalSamples = carrySamples_ + spanSamples_;
 	const size_t framesInRecord = totalSamples / samplesPerFrame_;

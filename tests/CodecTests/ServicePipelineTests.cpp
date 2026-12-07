@@ -354,6 +354,77 @@ TEST(ServicePipeline_LdacMobileTimelineIsContiguous)
 	}
 }
 
+// Windows pauses the endpoint while the stream keeps its place, then runs it again. The pause
+// renders nothing, so its padding is not a gap; on the run the stream restarts its lead in front
+// of the new audio, so the first audio is not padded and a copy that is a tick late afterwards
+// still finds the sink's margin whole.
+template <typename Stream>
+void PauseAndResume(Stream& stream, uint32_t rate, TestRing& pcm, TestRing& frames, Timeline& timeline)
+{
+	uint32_t phase = 0;
+	const uint32_t tickSamples = rate / 100;
+	const uint32_t preroll = rate * Ioctl::EffectivePrerollMs(0) / 1000;
+	FeedPcm(pcm, preroll + 2 * tickSamples, rate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	uint32_t tick = 1;
+	for (; tick <= 30; ++tick) {
+		FeedPcm(pcm, tickSamples, rate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	stream.SetEndpointRunning(false);
+	for (; tick <= 130; ++tick) {
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	// The run edge reaches the service before the first copy of the new run does.
+	stream.SetEndpointRunning(true);
+	CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (++tick; tick <= 230; ++tick) {
+		// One copy lands a tick late and catches up on the next.
+		if (tick != 180) {
+			FeedPcm(pcm, tick == 181 ? 2 * tickSamples : tickSamples, rate, false, phase);
+		}
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+
+	CHECK_EQ(timeline.silence, uint64_t{0});
+	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
+	// The ring holds no more than a unit and a tick: the resume did not leave a backlog either.
+	CHECK(pcm.view.ReadableBytes() / 4 <= 1024 + tickSamples);
+}
+
+TEST(ServicePipeline_AacResumeRestartsTheLead)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+	Timeline timeline;
+	PauseAndResume(stream, 44100, pcm, frames, timeline);
+}
+
+TEST(ServicePipeline_AptxResumeRestartsTheLead)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	AptxStreamParams params;
+	params.sampleRate = 44100;
+	params.recordMs = Aptx::RecordMs(44100);
+	AptxStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxEncoder(), params, 0));
+	Timeline timeline;
+	PauseAndResume(stream, 44100, pcm, frames, timeline);
+}
+
 // The service is held off while the driver keeps producing PCM, then the driver trims the ring
 // to the lead it still needs. The service must resume at that lead and carry the skipped clock
 // into a record, so the sink's timestamp jumps past the gap instead of the gap becoming a burst
