@@ -269,19 +269,30 @@ Ioctl::Preference StoredPreference(_In_ DEVICE_CONTEXT* ctx)
 	return preference;
 }
 
-// True while the 24-in-32 formats can be offered: an aptX HD provider is registered, this
-// connection's discovery found the codec, and the user has not pinned another codec.
+// Whether the endpoint carries 24-in-32 instead of 16-bit: the stream will run aptX HD, the one
+// codec that reads that depth. Windows picks whatever listed format it likes and ignores the
+// order, so the endpoint only ever lists one depth: offering both left it on a 24-in-32 stream
+// for codecs that take 16-bit. HD is forced, or the choice is automatic and HD is the best codec
+// that can run - LDAC ranks above it and takes 16-bit. A provider is registered and this
+// connection's discovery found the codec in either case.
 bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 {
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
 	if ((sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxHd)) == 0 ||
+		InterlockedCompareExchange(&ctx->SinkHdCapabilities, 0, 0) == 0 ||
 		!ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd))
 	{
 		return false;
 	}
 	const Ioctl::Preference preference = StoredPreference(ctx);
-	return (preference.flags & Ioctl::kPreferenceForceCodec) == 0 ||
-		   preference.codec == Ioctl::kCodecAptxHd;
+	if ((preference.flags & Ioctl::kPreferenceForceCodec) != 0)
+	{
+		return preference.codec == Ioctl::kCodecAptxHd;
+	}
+	const bool ldacRuns = ServiceCodecRegistered(ctx, Ioctl::kCodecLdac) &&
+		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecLdac)) != 0 &&
+		MediaSelectionPayload(ctx) >= Ldac::kMinPayloadBytes;
+	return !ldacRuns;
 }
 
 // Index of the first listed format, used as the endpoint default.
@@ -321,12 +332,12 @@ bool CommitPinDefault(_In_ DEVICE_CONTEXT* ctx, _In_ ULONG index)
 }
 
 // 16-bit entries follow the sink's SBC formats or, where SBC cannot play them, its classic
-// aptX or LDAC formats; 24-in-32 entries follow aptX HD, which reads the depth, or LDAC,
-// which narrows it. The high SBC rates (16 and 32 kHz) and LDAC's 88.2/96 kHz are only listed
-// while the codec that owns them is advertised, because no other codec here can play them.
-// Forcing a codec removes the entries it cannot play when it can actually run - a forced codec
-// the endpoint cannot serve must not leave it with no format at all, so the fallback list
-// stays in that case.
+// aptX or LDAC formats. While the stream will run aptX HD only its 24-in-32 formats are listed
+// instead (HdFormatsAvailable), so the endpoint never offers both depths. The high SBC rates (16
+// and 32 kHz) and LDAC's 88.2/96 kHz are only listed while the codec that owns them is
+// advertised, because no other codec here can play them. Forcing a codec removes the entries it
+// cannot play when it can actually run - a forced codec the endpoint cannot serve must not leave
+// it with no format at all, so the fallback list stays in that case.
 ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 {
 	const uint8_t sinkFormats = static_cast<uint8_t>(InterlockedCompareExchange(&ctx->SinkSbcCapabilities, 0, 0));
@@ -347,8 +358,6 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 	const bool aptxLlAvailable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptxLl) &&
 		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxLl)) != 0;
 	const Ioctl::Preference preference = StoredPreference(ctx);
-	const bool forcedHd = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
-		preference.codec == Ioctl::kCodecAptxHd;
 	// LL plays the same 16-bit formats as classic aptX, so a pin on either narrows the list
 	// the same way.
 	const bool forcedAptx = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
@@ -376,32 +385,15 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 			 (aptxLlAvailable && (aptxLlFormats & aptxBit) != 0));
 		const bool ldacOk = stereo && ldacBit != 0 && ldacAvailable && (ldacRates & ldacBit) != 0;
 		bool keep = false;
-		if (AudioRenderValidBitsAt(i) == AptxHd::kBitsPerSample)
+		if ((AudioRenderValidBitsAt(i) == AptxHd::kBitsPerSample) != hdAvailable)
 		{
-			// 24-in-32 is listed while an encoder that reads it - or narrows it - can run: HD
-			// takes it as it is, classic aptX and LDAC narrow it per sample.
-			const bool hdOk = stereo && aptxBit != 0 && hdAvailable && (hdFormats & aptxBit) != 0;
-			if (forcedHd && hdAvailable)
-			{
-				keep = hdOk;
-			}
-			else if (forcedAptx && (aptxAvailable || aptxLlAvailable))
-			{
-				keep = aptxOk;
-			}
-			else if (forcedLdac && ldacAvailable)
-			{
-				keep = ldacOk;
-			}
-			else
-			{
-				keep = hdOk || ldacOk;
-			}
-		}
-		else if (forcedHd && hdAvailable)
-		{
-			// The stream will run HD, so only its own 24-bit formats stay listed.
+			// One depth at a time (HdFormatsAvailable): 24-in-32 for aptX HD, 16-bit otherwise.
 			keep = false;
+		}
+		else if (hdAvailable)
+		{
+			// The stream will run HD, so only its own formats are listed.
+			keep = stereo && aptxBit != 0 && (hdFormats & aptxBit) != 0;
 		}
 		else if (forcedAptx && aptxAvailable)
 		{
@@ -630,6 +622,17 @@ NTSTATUS AudioApplyEndpointFormats(_In_ DEVICE_CONTEXT* ctx)
 		WdfWaitLockRelease(ctx->FormatLock);
 		return NT_SUCCESS(status) ? STATUS_UNSUCCESSFUL : status;
 	}
+	// The format Windows holds the endpoint at: the running stream's, or the default the pin last
+	// committed, which is what the engine opened. Read before this rebuild commits a new default.
+	ULONG heldIndex = AudioRenderFormatCount;
+	{
+		KIRQL irql;
+		KeAcquireSpinLock(&ctx->AudioLock, &irql);
+		heldIndex = RenderFormatIndex(ctx->PinSampleRate, ctx->PinChannels, ctx->PinValidBits);
+		KeReleaseSpinLock(&ctx->AudioLock, irql);
+	}
+	const bool heldDropped =
+		!firstBuild && (heldIndex >= AudioRenderFormatCount || (listed & (1u << heldIndex)) == 0);
 
 	// The leading format is the advertised default too, so ACX's own answers agree with it.
 	const ULONG defaultIndex = startIndex;
@@ -660,6 +663,14 @@ NTSTATUS AudioApplyEndpointFormats(_In_ DEVICE_CONTEXT* ctx)
 		{
 			OA2DP_WARN(ctx, "Audio", "the endpoint format change notification failed 0x%08X", notifyStatus);
 		}
+	}
+	// Windows keeps the format it holds the endpoint at, and the event alone does not move it off
+	// one the list no longer offers: the engine keeps asking for it and nothing plays. Whichever
+	// path moved the list - a setting, discovery, or a provider that came or went and changed the
+	// depth - only a rebuilt endpoint makes Windows pick from the new one.
+	if (heldDropped)
+	{
+		AudioRestartRenderStream(ctx);
 	}
 	if (!NT_SUCCESS(defaultStatus))
 	{

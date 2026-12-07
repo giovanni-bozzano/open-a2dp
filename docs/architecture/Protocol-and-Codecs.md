@@ -155,8 +155,8 @@ link's payload is dropped as a skip rather than sent.
 
 ## PCM depth
 
-24-bit audio is native end to end. The endpoint lists 24-in-32 while aptX HD or
-LDAC can run, and the PCM ring carries the depth of the stream Windows opened:
+24-bit audio is native end to end. The endpoint lists 24-in-32 while the stream
+will run aptX HD, and the PCM ring carries the depth of the stream Windows opened:
 
 - **Endpoint format:** PCM subformat, `wBitsPerSample = 32`,
   `wValidBitsPerSample = 24`, valid bits left-justified with the low byte zero.
@@ -171,8 +171,9 @@ LDAC can run, and the PCM ring carries the depth of the stream Windows opened:
   AAC or classic aptX is narrowed with a rounded, saturating conversion.
 
 Depth is not a setting. It follows the codec, because the Windows stream format
-is an input to codec selection, not its result. A forced aptX HD pins the endpoint
-list to 24-in-32; forcing classic aptX narrows it to 16-bit.
+is an input to codec selection, not its result, and Windows picks any format the
+endpoint lists. The list therefore carries one depth: 24-in-32 while the stream
+will run aptX HD, 16-bit for every other codec.
 
 Shared mode mixes in float, so a 24-in-32 stream makes `audiodg` convert to 24
 bits instead of 16; it does not make delivery bit-exact. aptX HD remains a lossy

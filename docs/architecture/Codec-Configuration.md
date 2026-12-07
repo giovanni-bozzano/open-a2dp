@@ -26,8 +26,11 @@ The list is built from what the codecs and the sink can actually run:
 - A rate is listed only while the codec that owns it can run. SBC owns 16 and
   32 kHz, AAC owns 32 kHz, and LDAC owns 88.2 and 96 kHz. Each depends on its
   encoder being registered and the sink advertising the rate.
-- 16-bit entries are listed together with 24-in-32 entries while an encoder that
-  reads or narrows 24-bit audio can run. The 16-bit set follows the sink's SBC
+- The endpoint lists one depth at a time, because Windows picks any listed format
+  it likes and ignores their order. It lists 24-in-32 only while the stream will
+  run aptX HD: HD forced, or the automatic choice with an aptX HD provider
+  registered, the sink advertising HD and no LDAC that can run. Then only HD's own
+  rates are listed. Otherwise the list is 16-bit and follows the sink's SBC
   capabilities, or its aptX or LDAC capabilities where SBC cannot play the format.
 - A forced codec narrows the list to formats that codec can carry. Codec
   parameters never narrow it; only the endpoint format setting pins one.
@@ -126,9 +129,11 @@ A refused RECONFIGURE, a refused suspend or an unknown sink configuration falls
 back to CLOSE and rediscovery.
 
 The format change needs the jack flap because neither a new list nor a pin
-format-change notification moves a running stream. Windows closes the stream at
-the old format, rebuilds the endpoint at the new one, and the pin takes the new
-stream and renegotiates. RECONFIGURE cannot change rate or channel count. Audio
+format-change notification moves a stream off the format Windows holds. The
+endpoint is rebuilt whenever a new list drops that format, whichever path moved
+it: a setting, discovery, or a provider that came or went and changed the depth.
+Windows closes the stream at the old format, rebuilds the endpoint at the new one,
+and the pin takes the new stream and renegotiates. RECONFIGURE cannot change rate or channel count. Audio
 stops for the length of `AudioJackFlapMs` and a player resumes when it reopens its
 stream. The sink's SEP and capabilities are remembered, so there is no discovery
 and no reconnect; only an unknown SEP or a refused configuration falls back to

@@ -95,10 +95,6 @@ NTSTATUS OnGetCurrentPacket(_In_ ACXSTREAM stream, _Out_ PULONG currentPacket);
 NTSTATUS OnGetPresentationPosition(_In_ ACXSTREAM stream, _Out_ PULONGLONG positionInBlocks, _Out_ PULONGLONG qpcPosition);
 NTSTATUS OnRetrieveJackPresence(_In_ ACXJACK jack, _Out_ PBOOLEAN isConnected);
 NTSTATUS AddSinkJack(_In_ DEVICE_CONTEXT* ctx, _In_ ACXPIN pin);
-// Unplugs the jack for AudioJackFlapMs so Windows closes the render stream and rebuilds the
-// endpoint, which is the only way it re-reads the offered formats; JackFlapTimer plugs it back
-// in. No-op without a jack.
-void AudioRestartRenderStream(_In_ DEVICE_CONTEXT* ctx);
 // Creates the ACX format objects for RenderFormats, parented to the streaming pin, so
 // they can be listed and unlisted as the sink capabilities change.
 NTSTATUS CreateRenderFormats(_In_ DEVICE_CONTEXT* ctx, _In_ ACXPIN pin);
