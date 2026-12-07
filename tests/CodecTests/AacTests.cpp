@@ -175,6 +175,29 @@ TEST(Aac_SelectConfiguration_BitratePreference)
 	}
 }
 
+// The encoder refuses 160 kbps at 32 kHz alone, so a preference for it settles on the step below
+// instead of a configuration whose encoder never starts, and a sink that configured it itself
+// still gets an encoder.
+TEST(Aac_Bitrate160kAt32kIsNeverRun)
+{
+	AacCodec codec;
+	// MPEG-2 LC, 32 kHz only, stereo, 256 kbps max.
+	const uint8_t only32k[6] = {0x80, 0x02, 0x04, 0x03, 0xE8, 0x00};
+	CodecPreference pref;
+	pref.aacBitrate = 160000;
+	A2dpCodecConfig cfg;
+	REQUIRE(codec.SelectConfiguration(only32k, 6, pref, cfg));
+	Params p;
+	REQUIRE(ParseConfiguredIe(cfg.ie, cfg.ieLength, p));
+	CHECK_EQ(p.sampleRate, uint32_t{32000});
+	CHECK_EQ(p.bitrate, uint32_t{128000});
+
+	p.bitrate = 160000;
+	WriteIe(p, cfg.ie);
+	std::unique_ptr<IA2dpEncoder> encoder;
+	CHECK(SUCCEEDED(codec.CreateEncoder(cfg, encoder)));
+}
+
 TEST(Aac_SelectConfiguration_RejectsUnsupported)
 {
 	AacCodec codec;

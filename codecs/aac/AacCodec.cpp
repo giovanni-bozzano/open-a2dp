@@ -73,7 +73,8 @@ HRESULT AacCodec::CreateEncoder(const A2dpCodecConfig& config, std::unique_ptr<I
 		!EncoderSupportsRate(p.sampleRate)) {
 		return E_INVALIDARG;
 	}
-	const uint32_t bitrate = ClampBitrate(p.bitrate == 0 ? kSupportedBitrates[std::size(kSupportedBitrates) - 1] : p.bitrate, 0);
+	const uint32_t bitrate =
+		ClampBitrate(p.bitrate == 0 ? kSupportedBitrates[std::size(kSupportedBitrates) - 1] : p.bitrate, 0, p.sampleRate);
 	p.bitrate = bitrate == 0 ? kSupportedBitrates[0] : bitrate;
 
 	auto aac = std::make_unique<AacEncoder>(p);

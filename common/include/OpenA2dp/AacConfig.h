@@ -118,13 +118,14 @@ constexpr bool EncoderSupportsRate(uint32_t rate) noexcept
 	return rate == 32000 || rate == 44100 || rate == 48000;
 }
 
-// Highest supported bitrate <= requested and <= limit (0 = no limit), or 0.
-constexpr uint32_t ClampBitrate(uint32_t requested, uint32_t limit) noexcept
+// Highest supported bitrate <= requested and <= limit (0 = no limit) that the encoder takes at this
+// sample rate, or 0. The rate matters: the encoder refuses 160 kbps at 32 kHz alone.
+constexpr uint32_t ClampBitrate(uint32_t requested, uint32_t limit, uint32_t sampleRate) noexcept
 {
 	uint32_t chosen = 0;
 	for (size_t i = 0; i < kSupportedBitrateCount; ++i) {
 		const uint32_t b = kSupportedBitrates[i];
-		if (b <= requested && (limit == 0 || b <= limit)) {
+		if (b <= requested && (limit == 0 || b <= limit) && WorstPayload(sampleRate, b) != 0) {
 			chosen = b;
 		}
 	}
@@ -243,7 +244,7 @@ constexpr bool Select(const uint8_t* remoteIe, size_t remoteIeLength, uint32_t p
 		}
 	}
 	p.vbr = false;
-	p.bitrate = ClampBitrate(bitratePreference == 0 ? kMaxBitrate : bitratePreference, limit);
+	p.bitrate = ClampBitrate(bitratePreference == 0 ? kMaxBitrate : bitratePreference, limit, p.sampleRate);
 	if (p.bitrate == 0) {
 		p.bitrate = kSupportedBitrates[0];
 		if (limit != 0 && limit < p.bitrate) {
