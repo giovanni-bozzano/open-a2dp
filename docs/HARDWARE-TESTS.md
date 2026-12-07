@@ -424,8 +424,9 @@ classic aptX but not aptX HD.
    24-in-32 endpoint, the same AVDTP connection moves to classic aptX, and the service
    narrows the stream; forcing `codec aptxhd` switches back the same way. Neither change
    logs `jack unplugged for 80 ms so Windows rebuilds the endpoint`, interrupts playback
-   beyond the renegotiation, or reconnects. Only a pinned PCM format rebuilds the
-   endpoint here.
+   beyond the renegotiation, or reconnects. Only a change that stops offering the format
+   Windows runs - a pinned PCM format, or the first time aptX HD becomes available under a
+   16-bit stream - rebuilds the endpoint here.
 4. `OpenA2dpCtl codec aptx` on a sink that does not advertise it: refused, stored
    preference unchanged.
 

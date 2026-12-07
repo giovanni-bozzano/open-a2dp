@@ -510,23 +510,13 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			if (selectionChanged)
 			{
 				// Another codec pins another stored format, so the listed formats follow it in
-				// place; a list that did not move logs and notifies nothing.
-				const ULONG listedBefore = ctx->FormatsListed;
-				const ULONG firstBefore = ctx->FirstListedIndex;
+				// place; the endpoint is rebuilt only if the list drops the format Windows holds.
 				const NTSTATUS formatStatus = AudioApplyEndpointFormats(ctx);
 				if (!NT_SUCCESS(formatStatus))
 				{
 					OA2DP_WARN(ctx, "Service",
 							   "applying the endpoint formats after the codec change failed 0x%08X",
 							   formatStatus);
-				}
-				// Windows keeps the format it cached for the endpoint, so a running stream stays
-				// at the old one until the endpoint is rebuilt - as for SET_ENDPOINT_FORMAT. A
-				// forced aptX HD lists only 24-bit formats, and without the rebuild the stream
-				// stays at 16-bit, where HD cannot run and the codec never changes.
-				if (ctx->FormatsListed != listedBefore || ctx->FirstListedIndex != firstBefore)
-				{
-					AudioRestartRenderStream(ctx);
 				}
 			}
 			if (selectionChanged || parametersAffectStream)
@@ -630,27 +620,16 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 				}
 			}
 			ConfigSaveSettings(ctx);
-			// What the endpoint offered before the write: a stored format for a codec that is not
-			// in use leaves the listing exactly as it was.
-			const ULONG listedBefore = ctx->FormatsListed;
-			const ULONG firstBefore = ctx->FirstListedIndex;
 			// A changed list makes Windows drop its render stream at the old format; it does not
 			// always build a new one, and while none runs the pin format moves without a stream
 			// report. The work item compares the pin with the negotiated configuration either way
-			// and renegotiates the stream that is still playing at the old one.
+			// and renegotiates the stream that is still playing at the old one. A write that drops
+			// the format Windows holds rebuilds the endpoint (AudioApplyEndpointFormats); one for
+			// a codec that is not running moves nothing and leaves the audio being heard alone.
 			const NTSTATUS formatStatus = AudioApplyEndpointFormats(ctx);
 			if (!NT_SUCCESS(formatStatus))
 			{
 				OA2DP_WARN(ctx, "Service", "applying the endpoint formats failed 0x%08X", formatStatus);
-			}
-			// Windows keeps the format it cached for the endpoint, so only a rebuilt endpoint
-			// offers the new one: without this, a player that starts afterwards asks for the old
-			// format and is refused the stream, and nothing is heard. A write that moved no
-			// listed format does not touch the stream: the setting belongs to a codec that is
-			// not running, and the audio being heard must not drop for it.
-			if (ctx->FormatsListed != listedBefore || ctx->FirstListedIndex != firstBefore)
-			{
-				AudioRestartRenderStream(ctx);
 			}
 		}
 		WdfRequestCompleteWithInformation(request, STATUS_SUCCESS, 0);
