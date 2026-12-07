@@ -216,7 +216,11 @@ static void TrimFrameBacklog(DEVICE_CONTEXT* ctx)
 	{
 		return;
 	}
+	// The dropped records are timeline the driver will never send, exactly like a skip a record
+	// carries: the RTP timestamp moves past them, and so does the count the pacer measures the
+	// service against, or every later wake would find a unit due that the service already made.
 	ctx->RtpTimestamp += trimmedSamples;
+	ctx->MediaSamplesSent += trimmedSamples;
 	InterlockedIncrement64(&ctx->FramesTrimmed);
 	const ULONGLONG now = KeQueryInterruptTime();
 	if (now - ctx->FrameTrimLogTime >= UnderrunLogInterval)
