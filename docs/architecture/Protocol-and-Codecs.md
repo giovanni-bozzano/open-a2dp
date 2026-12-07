@@ -53,8 +53,9 @@ capable sink that refuses the best codec falls back without a reconnect.
 
 A codec change after `CLOSE` configures the sink SEP the discovery already saw for
 the new codec, from the capabilities it advertised, so a connection is discovered
-once; only a codec that discovery did not see (a provider that registered later)
-is rediscovered.
+once. That includes a SEP the selection skipped at the time - a codec that was
+forced away, or one whose provider registered since - because every advertised SEP
+is kept for the whole connection. Only a codec discovery never saw is rediscovered.
 
 A codec the sink does not advertise, or whose provider is not registered, is not
 selectable. A late provider registration closes a streaming lower-quality session

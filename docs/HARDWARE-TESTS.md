@@ -237,7 +237,7 @@ it), reattach.
 2. `sc start OpenA2dpSvc` while playing.
 - Expect: `stream is SBC; renegotiating if the sink offered AAC`,
   `SBC stream selected but the preference wants AAC; closing to renegotiate`,
-  `stream closed; rediscovering to negotiate AAC`, then `configured codec AAC`; a short
+  `stream closed; configuring AAC without rediscovering`, then `configured codec AAC`; a short
   audio gap, then AAC audio.
 3. With `OpenA2dpCtl codec sbc` set before step 1, repeat: no renegotiation, SBC continues.
 

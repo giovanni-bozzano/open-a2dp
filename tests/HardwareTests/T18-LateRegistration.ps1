@@ -16,7 +16,8 @@ Start-HwTest -Id 'T18' -Title 'Service starting mid-stream renegotiates to AAC' 
         Start-EncoderService
         Assert-LogMatch -Pattern 'stream is SBC; renegotiating if the sink offered AAC' -Describe 'the late registration was noticed' -Kernel -TimeoutSec 15
         Assert-LogMatch -Pattern 'SBC stream selected but the preference wants AAC; closing to renegotiate' -Describe 'the SBC stream closed to renegotiate' -Kernel
-        Assert-LogMatch -Pattern 'stream closed; rediscovering to negotiate AAC' -Describe 'the driver rediscovered for AAC' -Kernel
+        Assert-LogMatch -Pattern 'stream closed; (configuring AAC|rediscovering to negotiate AAC)' `
+            -Describe 'the driver rebuilt the stream as AAC' -Kernel
         Assert-Streaming -Codec 'AAC' -TimeoutSec 45 | Out-Null
         Confirm-Operator 'Was the audio gap short, with AAC playing afterwards?'
 

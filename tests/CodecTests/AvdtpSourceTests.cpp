@@ -36,6 +36,22 @@ uint32_t TestSelector(void*, CodecType codec, const uint8_t*, size_t, uint8_t* c
 	return 0;
 }
 
+// Mirrors a provider that is missing at discovery time and registered later: the same sink
+// advertises AAC, and only the selector's answer changes.
+struct ScoreGate
+{
+	bool allowAac;
+};
+
+uint32_t GatedSelector(void* context, CodecType codec, const uint8_t* remoteIe, size_t remoteIeLength,
+					   uint8_t* config, size_t& configLength)
+{
+	if (codec == CodecType::Aac && !static_cast<const ScoreGate*>(context)->allowAac) {
+		return 0;
+	}
+	return TestSelector(context, codec, remoteIe, remoteIeLength, config, configLength);
+}
+
 // Mirrors the driver while no encoder service is registered: AAC scores 0.
 uint32_t SbcOnlySelector(void* context, CodecType codec, const uint8_t* ie, size_t ieLength, uint8_t* config,
 						 size_t& configLength)
@@ -667,6 +683,38 @@ TEST(AvdtpSource_ConfiguresAnotherCodecWithoutDiscovery)
 	CHECK(s.RefreshConfiguration(ie, ieLength));
 	CHECK_EQ(ieLength, sizeof(kSbcConfig));
 	CHECK_EQ(ie[3], uint8_t{kSbcConfig[3]});
+}
+
+TEST(AvdtpSource_ConfiguresACodecTheSelectionSkipped)
+{
+	// The selector scores AAC 0 while its provider is absent (the driver's own behaviour), so the
+	// connection is configured with SBC. The SEP the sink advertised is still kept, so forcing AAC
+	// afterwards configures it on the same connection instead of discovering the sink again.
+	ScoreGate gate{false};
+	SourceSession s(CodecType::Sbc, kSbcLocalIe, sizeof(kSbcLocalIe), GatedSelector, &gate, TestValidator);
+	s.SetLocalSep(kLocalAacSeid, CodecType::Aac, AacConfig::kLocalCapabilities, AacConfig::kIeLength);
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+	uint8_t payload[64];
+
+	DriveToConfiguration(s, true, cmd, rsp, payload);
+	REQUIRE(s.SelectedCodec() == CodecType::Sbc);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, kMaxSignalPacket);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, kMaxSignalPacket);
+	REQUIRE(s.State() == SessionState::Open);
+	REQUIRE(s.Close(cmd, sizeof(cmd)) == 3);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	REQUIRE(s.State() == SessionState::Idle);
+
+	// The provider registered since the discovery, which is what makes the skipped SEP usable.
+	gate.allowAac = true;
+	const size_t n = s.ConfigureCodec(kLocalAacSeid, cmd, sizeof(cmd));
+	REQUIRE(n == 2 + 8 + sizeof(kAacConfig));
+	CHECK(Header(cmd).signal == Signal::SetConfiguration);
+	CHECK_EQ(cmd[2], uint8_t{5 << 2}); // the AAC sink SEP the discovery saw
+	CHECK_EQ(cmd[3], uint8_t{kLocalAacSeid << 2});
+	CHECK_EQ(cmd[9], uint8_t{static_cast<uint8_t>(CodecType::Aac)});
+	CHECK(s.SelectedCodec() == CodecType::Aac);
 }
 
 TEST(AvdtpSource_CachedCodecNeedsAnAdvertisedSep)

@@ -11,6 +11,9 @@ namespace OpenA2dp::Avdtp {
 
 constexpr size_t kMaxSignalPacket = 128;
 constexpr size_t kMaxSinkSeps = 8;
+// Sink SEPs whose advertised capabilities are kept for the connection: a SEP can offer more than
+// one codec, and one the selection skipped is still needed by a later codec switch.
+constexpr size_t kMaxSepOffers = 4 * kMaxSinkSeps;
 constexpr size_t kMaxCodecIe = 32;
 constexpr size_t kMaxLocalSeps = 6; // one per local SEID: SBC, AAC, aptX HD, aptX, LDAC, aptX LL
 // SEID 1 is always SBC (mandatory fallback); SEID 2 is AAC; SEID 3 is aptX HD and SEID 4 is
@@ -163,6 +166,7 @@ public:
 		sinkCount_ = 0;
 		capsIndex_ = 0;
 		candidateCount_ = 0;
+		offerCount_ = 0;
 		candidateIndex_ = 0;
 		remoteCodecs_ = 0;
 		remoteSeid_ = 0;
@@ -270,33 +274,45 @@ public:
 		if (state_ != SessionState::Idle || pending_ || selector_ == nullptr || localSeid == 0) {
 			return 0;
 		}
-		const Candidate* best = nullptr;
-		for (size_t i = 0; i < candidateCount_; ++i) {
-			const Candidate& c = candidates_[i];
-			if (c.localSeid == localSeid && c.remoteIeLength != 0 && (best == nullptr || c.score > best->score)) {
-				best = &c;
+		// Every SEP the sink advertised is a candidate now, including the ones the selection
+		// skipped when the connection was discovered (a codec that was forced away then, or a
+		// provider that registered since): the selector decides again, against the input that
+		// made this switch, so forcing AAC after SBC does not need another discovery.
+		const SepOffer* best = nullptr;
+		uint32_t bestScore = 0;
+		uint8_t bestIe[kMaxCodecIe];
+		size_t bestIeLength = 0;
+		for (size_t i = 0; i < offerCount_; ++i) {
+			const SepOffer& offer = offers_[i];
+			if (offer.localSeid != localSeid) {
+				continue;
+			}
+			uint8_t config[kMaxCodecIe];
+			size_t configLength = 0;
+			const uint32_t score = selector_(selectorContext_, offer.codec, offer.ie, offer.ieLength, config, configLength);
+			if (score <= bestScore || configLength == 0 || configLength > kMaxCodecIe) {
+				continue;
+			}
+			best = &offer;
+			bestScore = score;
+			bestIeLength = configLength;
+			for (size_t b = 0; b < configLength; ++b) {
+				bestIe[b] = config[b];
 			}
 		}
 		if (best == nullptr) {
 			return 0;
 		}
-		uint8_t config[kMaxCodecIe];
-		size_t configLength = 0;
-		const uint32_t score = selector_(selectorContext_, best->codec, best->remoteIe, best->remoteIeLength,
-										 config, configLength);
-		if (score == 0 || configLength == 0 || configLength > kMaxCodecIe) {
-			return 0;
-		}
 		selectedCodec_ = best->codec;
 		remoteSeid_ = best->remoteSeid;
 		localSeid_ = best->localSeid;
-		selectedIeLength_ = configLength;
-		for (size_t i = 0; i < configLength; ++i) {
-			selectedIe_[i] = config[i];
+		selectedIeLength_ = bestIeLength;
+		for (size_t i = 0; i < bestIeLength; ++i) {
+			selectedIe_[i] = bestIe[i];
 		}
-		selectedRemoteIeLength_ = best->remoteIeLength;
-		for (size_t i = 0; i < best->remoteIeLength; ++i) {
-			selectedRemoteIe_[i] = best->remoteIe[i];
+		selectedRemoteIeLength_ = best->ieLength;
+		for (size_t i = 0; i < best->ieLength; ++i) {
+			selectedRemoteIe_[i] = best->ie[i];
 		}
 		explicitConfiguration_ = true;
 		state_ = SessionState::Configuring;
@@ -417,6 +433,17 @@ private:
 
 	// One sink SEP we could configure, best score first. Kept after the selection
 	// so a rejected SET_CONFIGURATION can fall back to the next candidate (AAC -> SBC).
+	// One sink SEP as it advertised itself, whether or not the selection used it. Kept for the
+	// whole connection so a codec switch can configure it without asking the sink to discover
+	// again, which some sinks never answer.
+	struct SepOffer {
+		uint8_t remoteSeid;
+		uint8_t localSeid;
+		CodecType codec;
+		uint8_t ie[kMaxCodecIe] = {};
+		size_t ieLength;
+	};
+
 	struct Candidate {
 		uint32_t score;
 		uint8_t remoteSeid;
@@ -731,6 +758,7 @@ private:
 		if (localSeid == 0) {
 			return;
 		}
+		RememberOffer(seid, localSeid, codec, ie, ieLength);
 		uint8_t config[kMaxCodecIe];
 		size_t configLength = 0;
 		const uint32_t score = selector_(selectorContext_, codec, ie, ieLength, config, configLength);
@@ -765,6 +793,26 @@ private:
 			c.remoteIe[i] = ie[i];
 		}
 		++candidateCount_;
+	}
+
+	void RememberOffer(uint8_t seid, uint8_t localSeid, CodecType codec, const uint8_t* ie, size_t ieLength) noexcept
+	{
+		if (ie == nullptr || ieLength == 0 || ieLength > kMaxCodecIe || offerCount_ >= kMaxSepOffers) {
+			return;
+		}
+		for (size_t i = 0; i < offerCount_; ++i) {
+			if (offers_[i].remoteSeid == seid && offers_[i].localSeid == localSeid) {
+				return; // this SEP already offered this codec
+			}
+		}
+		SepOffer& offer = offers_[offerCount_++];
+		offer.remoteSeid = seid;
+		offer.localSeid = localSeid;
+		offer.codec = codec;
+		offer.ieLength = ieLength;
+		for (size_t i = 0; i < ieLength; ++i) {
+			offer.ie[i] = ie[i];
+		}
 	}
 
 	// Commands initiated by the sink.
@@ -991,6 +1039,8 @@ private:
 
 	SinkSep sinks_[kMaxSinkSeps] = {};
 	size_t sinkCount_ = 0;
+	SepOffer offers_[kMaxSepOffers];
+	size_t offerCount_ = 0;
 	size_t capsIndex_ = 0;
 	Candidate candidates_[kMaxSinkSeps] = {};
 	size_t candidateCount_ = 0;
