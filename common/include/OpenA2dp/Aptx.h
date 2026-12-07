@@ -26,6 +26,17 @@ constexpr uint32_t kSamplesPerFrame = 4;
 constexpr size_t kFrameBytes = 4;
 constexpr uint16_t kBitsPerSample = 16;
 
+// The audio one classic aptX packet carries: AOSP's packet interval, 15 ms at 44.1 kHz and 14 ms
+// at 48 kHz, which fills one 2-DH5 baseband packet (660 and 672 bytes; aptX has no RTP header).
+// The stream keeps one packet in flight, so a shorter packet means more sends per second, and a
+// link that holds one send for tens of milliseconds then cannot catch up before the backlog is
+// trimmed.
+constexpr uint32_t kMaxRecordMs = 15;
+constexpr uint32_t RecordMs(uint32_t sampleRate) noexcept
+{
+	return sampleRate == 48000 ? 14u : kMaxRecordMs;
+}
+
 constexpr bool ParseIe(const uint8_t* ie, size_t length, uint8_t& capabilities) noexcept
 {
 	return VendorAptx::ParseIe(kVendorId, kCodecId, kIeLength, ie, length, capabilities);

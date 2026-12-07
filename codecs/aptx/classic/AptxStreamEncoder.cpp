@@ -40,7 +40,7 @@ bool AptxStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AptxS
 		format.bitsPerSample != Aptx::kBitsPerSample || params.channels != 2 ||
 		samplesPerFrame != Aptx::kSamplesPerFrame || maxFrameBytes != Aptx::kFrameBytes ||
 		params.sampleRate % 100 != 0 || encoder->FramesPerPacket(Ioctl::kMaxFramePayload) == 0 ||
-		params.recordMs < 1 || params.recordMs > Ioctl::kServiceRecordMs)
+		params.recordMs < 1 || params.recordMs > Aptx::kMaxRecordMs)
 	{
 		return false;
 	}

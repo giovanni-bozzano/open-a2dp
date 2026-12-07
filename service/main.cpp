@@ -486,9 +486,9 @@ void DeviceLoop(const std::wstring& linkName)
 				params.bitsPerSample = static_cast<uint16_t>(ev.pcmValidBits);
 				params.prerollMs = ev.prerollMs;
 				// LL's IE asks for a 2 ms buffer, so its records follow that cadence; classic
-				// aptX keeps the 10 ms span the rest of the service codecs use.
+				// aptX sends AOSP's packet interval, one 2-DH5 packet of audio per record.
 				params.recordMs = ll ? static_cast<uint32_t>(AptxLl::kTargetBufferMs)
-									 : Ioctl::kServiceRecordMs;
+									 : Aptx::RecordMs(ev.sampleRate);
 				if (!aptxStreamEncoder.Start(std::move(encoder), params, nowUs)) {
 					Log("[svc] AptxStreamEncoder::Start failed");
 				}

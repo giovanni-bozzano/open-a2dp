@@ -286,6 +286,7 @@ TEST(ServicePipeline_AptxTimelineIsContiguous)
 
 	AptxStreamParams params;
 	params.sampleRate = 44100;
+	params.recordMs = Aptx::RecordMs(44100);
 	AptxStreamEncoder stream;
 	REQUIRE(stream.Start(MakeAptxEncoder(), params, 0));
 
@@ -293,11 +294,13 @@ TEST(ServicePipeline_AptxTimelineIsContiguous)
 	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
 	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
 
-	// Ten-millisecond records at 44.1 kHz: 110 or 111 frames, with the remainder carried.
+	// Fifteen-millisecond records at 44.1 kHz: 165 or 166 frames, with the remainder carried, and
+	// every one fits a 2-DH5 packet, which carries aptX with no RTP header.
 	for (const Packet& packet : timeline.packets) {
-		CHECK(packet.samples >= 440 && packet.samples <= 444);
+		CHECK(packet.samples >= 660 && packet.samples <= 664);
 		CHECK_EQ(packet.samples % 4, uint32_t{0});
 		CHECK_EQ(packet.payloadBytes, packet.samples); // four bytes per four samples
+		CHECK(packet.payloadBytes <= 679u); // one 2-DH5 packet
 		CHECK_EQ(packet.silence, uint32_t{0});
 	}
 }

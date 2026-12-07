@@ -75,7 +75,7 @@ constexpr uint32_t EffectivePauseGraceMs(uint32_t preferred) noexcept
 // Clock span the encoder service covers with one record (aptX, aptX HD); AAC writes one record
 // per access unit instead. The driver holds its pacing lead above a record, because a lead
 // shorter than the interval in which the producer hands audio over cannot be served.
-constexpr uint32_t kServiceRecordMs = 10; // aptX, aptX HD, aptX LL and LDAC records
+constexpr uint32_t kServiceRecordMs = 10; // aptX HD and LDAC records; aptX: Aptx::RecordMs
 
 // Ring capacities, bytes (powers of two). The frame ring holds ~1.6 s at 320 kbps. PCM is sized
 // by time at the widest stream the endpoint offers rather than as a count of bytes: 96 kHz

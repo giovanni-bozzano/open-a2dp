@@ -90,10 +90,12 @@ safety net, not the normal path.
 - **AAC** runs at the three rates the Media Foundation encoder accepts. It sends
   one access unit per packet, so the bitrate is capped by what one packet carries
   at the endpoint rate and the negotiated MTU.
-- **aptX** carries ten milliseconds of audio per record: 120 frames at 48 kHz, or
-  110 or 111 at 44.1 kHz. The 0 to 3 samples a frame cannot cover are carried into
-  the next record, so the clock does not drift. Bitrate is 384 kbps at 48 kHz and
-  352.8 kbps at 44.1 kHz.
+- **aptX** carries AOSP's packet interval per record, one 2-DH5 packet of audio:
+  15 ms at 44.1 kHz (165 or 166 frames, 660 to 664 bytes) and 14 ms at 48 kHz
+  (168 frames). A 10 ms record meant 100 sends a second with one in flight, which a
+  link that holds a send for tens of milliseconds cannot catch up with. The 0 to 3
+  samples a frame cannot cover are carried into the next record, so the clock does
+  not drift. Bitrate is 384 kbps at 48 kHz and 352.8 kbps at 44.1 kHz.
 - **aptX HD** also carries ten milliseconds per record, 120 frames at 48 kHz or
   110 or 111 at 44.1 kHz, at 576 kbps and 529.2 kbps.
 - **aptX LL** uses the same encoder and concatenated 4-byte frames as classic aptX,
