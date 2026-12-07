@@ -65,6 +65,44 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 	// another format, or a run that never played - and is dropped here, before any codec queues
 	// it.
 	const ULONG flushed = AudioDropStalePcm(ctx, pin.sampleRate, pin.bytesPerFrame);
+	// Every codec starts its copy window here. The copy measures the render gap and counts trim
+	// strikes only while a stream runs, so without this the first copy of a restarted stream
+	// would count the whole restart as a render stall and resume a strike count from the old one.
+	// The copy keeps the endpoint's audio from the first sample this run played and skips only
+	// what came before it (CopyConsumedLocked), so what the wait for this stream cost is that
+	// skipped audio plus anything flushed above. The run stamp is spent here: a later restart in
+	// the same run is a renegotiation, whose wait is not measured from the run edge.
+	ULONGLONG skipped = 0;
+	ULONGLONG runStamp = 0;
+	{
+		KIRQL irql;
+		KeAcquireSpinLock(&ctx->AudioLock, &irql);
+		skipped = ctx->AudioSkippedBytes;
+		ctx->AudioSkippedBytes = 0;
+		ctx->PcmTrimStrikes = 0;
+		ctx->LastRenderTime = 0;
+		runStamp = ctx->AudioRunStamp;
+		ctx->AudioRunStamp = 0;
+		KeReleaseSpinLock(&ctx->AudioLock, irql);
+	}
+	const ULONGLONG lostBytes = static_cast<ULONGLONG>(flushed) + skipped;
+	const ULONGLONG lostMs = pin.sampleRate != 0 && pin.bytesPerFrame != 0
+		? lostBytes * 1000ull / (static_cast<ULONGLONG>(pin.sampleRate) * pin.bytesPerFrame)
+		: 0;
+	if (lostMs != 0)
+	{
+		const ULONGLONG started = KeQueryInterruptTime();
+		if (runStamp != 0 && started > runStamp)
+		{
+			OA2DP_INFO(ctx, "Media",
+					"stream started %I64u ms after the endpoint ran, %I64u ms of endpoint PCM lost",
+					(started - runStamp) / 10000ull, lostMs);
+		}
+		else
+		{
+			OA2DP_INFO(ctx, "Media", "stream restarted, %I64u ms of endpoint PCM lost", lostMs);
+		}
+	}
 	if (codec == Avdtp::CodecType::Aac)
 	{
 		StartAac(ctx, ie, ieLength);
@@ -139,41 +177,6 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 		const LatencyBudget::Restart restart = LatencyBudget::RestartAt(lead, buffered, lead);
 		ctx->SbcLeadSilenceFrames = static_cast<ULONG>(restart.leadSilenceSamples / params.SamplesPerFrame());
 		ctx->SbcPcmTrim.Sync(ring);
-	}
-	// The copy keeps the endpoint's audio from the first sample this run played and skips only
-	// what came before it (CopyConsumedLocked), so what the wait for this stream cost is that
-	// skipped audio plus anything flushed above. The run stamp is spent here: a later restart in
-	// the same run is a renegotiation, whose wait is not measured from the run edge.
-	ULONGLONG skipped = 0;
-	ULONGLONG runStamp = 0;
-	{
-		KIRQL irql;
-		KeAcquireSpinLock(&ctx->AudioLock, &irql);
-		skipped = ctx->AudioSkippedBytes;
-		ctx->AudioSkippedBytes = 0;
-		ctx->PcmTrimStrikes = 0;
-		ctx->LastRenderTime = 0;
-		runStamp = ctx->AudioRunStamp;
-		ctx->AudioRunStamp = 0;
-		KeReleaseSpinLock(&ctx->AudioLock, irql);
-	}
-	const ULONGLONG lostBytes = static_cast<ULONGLONG>(flushed) + skipped;
-	const ULONGLONG lostMs = pin.sampleRate != 0 && pin.bytesPerFrame != 0
-		? lostBytes * 1000ull / (static_cast<ULONGLONG>(pin.sampleRate) * pin.bytesPerFrame)
-		: 0;
-	const ULONGLONG started = KeQueryInterruptTime();
-	if (lostMs != 0)
-	{
-		if (runStamp != 0 && started > runStamp)
-		{
-			OA2DP_INFO(ctx, "Media",
-					"stream started %I64u ms after the endpoint ran, %I64u ms of endpoint PCM lost",
-					(started - runStamp) / 10000ull, lostMs);
-		}
-		else
-		{
-			OA2DP_INFO(ctx, "Media", "stream restarted, %I64u ms of endpoint PCM lost", lostMs);
-		}
 	}
 	const ULONG packetBytes = static_cast<ULONG>(SbcFixed::FramesPerPacket(params,
 		SbcPayloadCapacity(ctx), ctx->SbcFramesPerPacket) * params.SamplesPerFrame() *
