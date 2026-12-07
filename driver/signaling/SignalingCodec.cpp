@@ -387,14 +387,15 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 		{
 			return 0;
 		}
-		// Both encoders are stereo. HD takes 24-in-32 only; classic takes 16-bit and narrows a
-		// 24-in-32 pin in the service. Anything else would need a conversion this path does not
-		// do, so the stream falls back to a codec that fits instead.
+		// Both encoders are stereo. HD takes 24-in-32, or 16-bit which the service expands;
+		// classic takes 16-bit and narrows a 24-in-32 pin in the service. Anything else would
+		// need a conversion this path does not do, so the stream falls back to a codec that
+		// fits instead.
 		if (ctx->PinChannels != 2 || !AptxPinDepthUsable(ctx->PinValidBits, bitsPerSample))
 		{
-			OA2DP_WARN(ctx, "AVDTP", "%s needs %u-bit stereo, the endpoint format is %u ch %u-bit",
-				hd ? "aptX HD" : "aptX", static_cast<unsigned>(bitsPerSample),
-				static_cast<unsigned>(ctx->PinChannels), static_cast<unsigned>(ctx->PinValidBits));
+			OA2DP_WARN(ctx, "AVDTP", "%s needs 16- or 24-bit stereo, the endpoint format is %u ch %u-bit",
+				hd ? "aptX HD" : "aptX", static_cast<unsigned>(ctx->PinChannels),
+				static_cast<unsigned>(ctx->PinValidBits));
 			return 0;
 		}
 		const uint8_t rate = ctx->PinSampleRate == 44100 ? VendorAptx::kSampleRate44100

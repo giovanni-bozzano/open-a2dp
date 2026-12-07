@@ -269,25 +269,15 @@ Ioctl::Preference StoredPreference(_In_ DEVICE_CONTEXT* ctx)
 	return preference;
 }
 
-// Whether the endpoint carries 24-in-32 instead of 16-bit. It does only when the stream will
-// run aptX HD, the one codec that reads that depth, and the stored HD depth is 24: the default
-// 16-bit endpoint feeds HD by expanding each sample in the encoder. Windows picks whatever
-// listed format it likes and ignores the order, so the endpoint only ever lists one depth:
-// offering both left it on a 24-in-32 stream for codecs that take 16-bit. HD is forced, or the
-// choice is automatic and HD is the best codec that can run - LDAC ranks above it and takes
-// 16-bit. A provider is registered and this connection's discovery found the codec in either
-// case.
-bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
+// Whether the stream will run aptX HD: a provider is registered, this connection's discovery
+// found the codec, and HD is forced or the automatic order has no LDAC ahead of it. The stored
+// depth only decides the endpoint depth, not whether HD is the codec.
+bool HdRuns(_In_ DEVICE_CONTEXT* ctx, const Ioctl::Preference& preference)
 {
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
 	if ((sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxHd)) == 0 ||
 		InterlockedCompareExchange(&ctx->SinkHdCapabilities, 0, 0) == 0 ||
 		!ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd))
-	{
-		return false;
-	}
-	const Ioctl::Preference preference = StoredPreference(ctx);
-	if (Ioctl::EffectiveHdBitDepth(preference.aptxHdBitDepth) != Ioctl::kHdBitDepth24)
 	{
 		return false;
 	}
@@ -299,6 +289,18 @@ bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecLdac)) != 0 &&
 		MediaSelectionPayload(ctx) >= Ldac::kMinPayloadBytes;
 	return !ldacRuns;
+}
+
+// Whether the endpoint carries 24-in-32 instead of 16-bit. It does only when the stream will
+// run aptX HD and the stored HD depth is 24: the default 16-bit endpoint feeds HD by expanding
+// each sample in the encoder. Windows picks whatever listed format it likes and ignores the
+// order, so the endpoint only ever lists one depth: offering both left it on a 24-in-32 stream
+// for codecs that take 16-bit.
+bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
+{
+	const Ioctl::Preference preference = StoredPreference(ctx);
+	return HdRuns(ctx, preference) &&
+		Ioctl::EffectiveHdBitDepth(preference.aptxHdBitDepth) == Ioctl::kHdBitDepth24;
 }
 
 // Index of the first listed format, used as the endpoint default.
@@ -338,12 +340,13 @@ bool CommitPinDefault(_In_ DEVICE_CONTEXT* ctx, _In_ ULONG index)
 }
 
 // 16-bit entries follow the sink's SBC formats or, where SBC cannot play them, its classic
-// aptX or LDAC formats. While the stream will run aptX HD only its 24-in-32 formats are listed
-// instead (HdFormatsAvailable), so the endpoint never offers both depths. The high SBC rates (16
-// and 32 kHz) and LDAC's 88.2/96 kHz are only listed while the codec that owns them is
-// advertised, because no other codec here can play them. Forcing a codec removes the entries it
-// cannot play when it can actually run - a forced codec the endpoint cannot serve must not leave
-// it with no format at all, so the fallback list stays in that case.
+// aptX or LDAC formats. While the stream will run aptX HD at depth 24 only its 24-in-32 formats
+// are listed instead (HdFormatsAvailable); at depth 16 the list stays 16-bit and follows HD's own
+// 44.1/48 kHz stereo formats when HD will run, so the endpoint never offers both depths. The
+// high SBC rates (16 and 32 kHz) and LDAC's 88.2/96 kHz are only listed while the codec that owns
+// them is advertised, because no other codec here can play them. Forcing a codec removes the
+// entries it cannot play when it can actually run - a forced codec the endpoint cannot serve
+// must not leave it with no format at all, so the fallback list stays in that case.
 ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 {
 	const uint8_t sinkFormats = static_cast<uint8_t>(InterlockedCompareExchange(&ctx->SinkSbcCapabilities, 0, 0));
@@ -356,14 +359,16 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 	const uint8_t ldacRates =
 			static_cast<uint8_t>((InterlockedCompareExchange(&ctx->SinkLdacCapabilities, 0, 0) >> 8) & 0xFF);
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
-	const bool hdAvailable = HdFormatsAvailable(ctx);
+	const Ioctl::Preference preference = StoredPreference(ctx);
+	const bool hdRuns = HdRuns(ctx, preference);
+	const bool hdAvailable =
+		hdRuns && Ioctl::EffectiveHdBitDepth(preference.aptxHdBitDepth) == Ioctl::kHdBitDepth24;
 	// Classic aptX needs a registered provider and this connection's advertisement; its 16-bit
 	// formats follow it just like SBC's, because it is another way to play them.
 	const bool aptxAvailable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptx) &&
 		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptx)) != 0;
 	const bool aptxLlAvailable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptxLl) &&
 		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecAptxLl)) != 0;
-	const Ioctl::Preference preference = StoredPreference(ctx);
 	// LL plays the same 16-bit formats as classic aptX, so a pin on either narrows the list
 	// the same way.
 	const bool forcedAptx = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
@@ -399,6 +404,11 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 		else if (hdAvailable)
 		{
 			// The stream will run HD, so only its own formats are listed.
+			keep = stereo && aptxBit != 0 && (hdFormats & aptxBit) != 0;
+		}
+		else if (hdRuns)
+		{
+			// HD at 16-bit still plays only 44.1/48 kHz stereo; the service expands the PCM.
 			keep = stereo && aptxBit != 0 && (hdFormats & aptxBit) != 0;
 		}
 		else if (forcedAptx && aptxAvailable)

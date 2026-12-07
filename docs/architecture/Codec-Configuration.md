@@ -30,10 +30,11 @@ The list is built from what the codecs and the sink can actually run:
   it likes and ignores their order. It lists 24-in-32 only while the stream will
   run aptX HD and the stored HD depth is 24: HD forced, or the automatic choice
   with an aptX HD provider registered, the sink advertising HD and no LDAC that
-  can run. Then only HD's own rates are listed. Otherwise the list is 16-bit and
-  follows the sink's SBC capabilities, or its aptX or LDAC capabilities where SBC
-  cannot play the format; aptX HD runs from that 16-bit stream by expanding each
-  sample in the service.
+  can run. Then only HD's own rates are listed. Otherwise the list is 16-bit;
+  with HD forced it follows HD's 44.1/48 kHz stereo formats, and it follows the
+  sink's SBC capabilities - or its aptX or LDAC capabilities where SBC cannot
+  play the format - in every other case. aptX HD runs from that 16-bit stream by
+  expanding each sample in the service.
 - A forced codec narrows the list to formats that codec can carry. Codec
   parameters never narrow it; only the endpoint format setting pins one.
 
