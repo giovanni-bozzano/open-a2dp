@@ -1802,6 +1802,7 @@ void PaintCodecTabs(HWND tab)
 		const HGDIOBJ previousPen = SelectObject(dc, pen);
 		const LRESULT selected = SendMessageW(tab, TCM_GETCURSEL, 0, 0);
 		const int count = static_cast<int>(SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0));
+		RECT openTab = {0, 0, 0, 0};
 		for (int index = 0; index < count; ++index)
 		{
 			RECT item = {};
@@ -1822,6 +1823,10 @@ void PaintCodecTabs(HWND tab)
 			// sits on the section colour with that one line beneath it.
 			RECT face = item;
 			face.bottom = client.bottom;
+			if (open)
+			{
+				openTab = face;
+			}
 			SetDCBrushColor(dc, open ? colors.background : colors.section);
 			FillRect(dc, &face, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
@@ -1853,12 +1858,17 @@ void PaintCodecTabs(HWND tab)
 			DrawTextW(dc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 		}
 
-		// The line the table body's top edge continues. Every tab ends on it, including the open
-		// one, so its face cannot leave a gap where it meets the table below.
+		// The line the table body's top edge continues. The closed tabs end on it; the open tab's
+		// face runs into the table instead, so the line stops at its edges and leaves that gap.
 		const int line = client.bottom - 1;
-		RECT border = {client.left, line, client.right, line + 1};
+		RECT left = {client.left, line, openTab.right > openTab.left ? openTab.left : client.right, line + 1};
+		RECT right = {openTab.right, line, client.right, line + 1};
 		SetDCBrushColor(dc, colors.border);
-		FillRect(dc, &border, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+		FillRect(dc, &left, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+		if (openTab.right > openTab.left && openTab.right < client.right)
+		{
+			FillRect(dc, &right, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+		}
 
 		SelectObject(dc, previousPen);
 		DeleteObject(pen);
