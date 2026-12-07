@@ -1802,7 +1802,6 @@ void PaintCodecTabs(HWND tab)
 		const HGDIOBJ previousPen = SelectObject(dc, pen);
 		const LRESULT selected = SendMessageW(tab, TCM_GETCURSEL, 0, 0);
 		const int count = static_cast<int>(SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0));
-		RECT openTab = {0, 0, 0, 0};
 		for (int index = 0; index < count; ++index)
 		{
 			RECT item = {};
@@ -1823,10 +1822,6 @@ void PaintCodecTabs(HWND tab)
 			// sits on the section colour with that one line beneath it.
 			RECT face = item;
 			face.bottom = client.bottom;
-			if (open)
-			{
-				openTab = face;
-			}
 			SetDCBrushColor(dc, open ? colors.background : colors.section);
 			FillRect(dc, &face, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
@@ -1850,23 +1845,20 @@ void PaintCodecTabs(HWND tab)
 			SendMessageW(tab, TCM_GETITEMW, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&info));
 			SetBkMode(dc, TRANSPARENT);
 			SetTextColor(dc, open ? colors.text : colors.muted);
-			RECT label = item;
+			// The face runs below the item rect to the shared line, so centering in the face
+			// rather than the item keeps the caption in the middle of what is drawn.
+			RECT label = face;
 			label.left += 6;
 			label.right -= 6;
 			DrawTextW(dc, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 		}
 
-		// The line the table body's top edge continues, drawn here because only the strip knows
-		// where the open tab is: it stops at the tab, which is what joins the two.
+		// The line the table body's top edge continues. Every tab ends on it, including the open
+		// one, so its face cannot leave a gap where it meets the table below.
 		const int line = client.bottom - 1;
-		RECT left = {0, line, openTab.right > openTab.left ? openTab.left : client.right, line + 1};
-		RECT right = {openTab.right, line, client.right, line + 1};
+		RECT border = {client.left, line, client.right, line + 1};
 		SetDCBrushColor(dc, colors.border);
-		FillRect(dc, &left, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-		if (openTab.right > openTab.left && openTab.right < client.right)
-		{
-			FillRect(dc, &right, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-		}
+		FillRect(dc, &border, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
 		SelectObject(dc, previousPen);
 		DeleteObject(pen);
