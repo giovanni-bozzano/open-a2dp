@@ -291,6 +291,9 @@ struct SinkState
 	size_t selected = 0;
 	HANDLE control = INVALID_HANDLE_VALUE;
 	bool open = false;
+	// The sink-codec mask the codec drop-down was last built from: a discovery changes what the
+	// sink advertises, and the entries say which codecs it found.
+	uint32_t codecChoices = 0;
 	std::string reference;
 	// Which A2DP source driver owns the selected sink: it decides what the switch offers, and
 	// a sink on the inbox driver has no control device to open at all.
@@ -1195,6 +1198,70 @@ uint32_t CodecOfTab(int tab)
 	}
 }
 
+// The sink-codec bit a codec value stands for, so the drop-down can say which codecs this
+// connection's discovery found in the sink's advertisement.
+uint32_t SinkCodecBit(uint32_t codec)
+{
+	switch (codec)
+	{
+	case Ioctl::kCodecSbc:
+		return Ioctl::kSinkCodecSbc;
+	case Ioctl::kCodecAac:
+		return Ioctl::kSinkCodecAac;
+	case Ioctl::kCodecAptx:
+		return Ioctl::kSinkCodecAptx;
+	case Ioctl::kCodecAptxHd:
+		return Ioctl::kSinkCodecAptxHd;
+	case Ioctl::kCodecAptxLl:
+		return Ioctl::kSinkCodecAptxLl;
+	case Ioctl::kCodecLdac:
+		return Ioctl::kSinkCodecLdac;
+	default:
+		return 0;
+	}
+}
+
+// What a codec entry in the drop-down reads: its caption, marked when the sink's last discovery
+// did not list that codec, which is what choosing it would be refused for. Before the first
+// discovery the mask is 0 and every entry reads plainly.
+constexpr wchar_t kNotAdvertisedText[] = L" (not advertised)";
+
+std::wstring CodecChoiceText(int tab, uint32_t sinkCodecs)
+{
+	const std::wstring caption = kTabInfo[tab].caption;
+	const uint32_t bit = SinkCodecBit(CodecOfTab(tab));
+	return sinkCodecs != 0 && bit != 0 && (sinkCodecs & bit) == 0 ? caption + kNotAdvertisedText
+																	  : caption;
+}
+
+// The codec drop-down: automatic, then every codec the window has settings for, with the ones
+// the sink did not advertise marked. Rebuilt rather than relabelled, keeping the selection: the
+// item values are the selection's, so a rebuild never changes what Apply would store. Caller has
+// updated the sink state the entries are built from.
+void BuildCodecChoices(HWND hwnd)
+{
+	SinkState* state = StateOf(hwnd);
+	const HWND combo = GetDlgItem(hwnd, kCodecCombo);
+	if (combo == nullptr)
+	{
+		return;
+	}
+	const uint32_t sinkCodecs = state != nullptr ? state->status.sinkCodecs : 0;
+	const uint32_t selected = ComboValue(hwnd, kCodecCombo);
+	SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+	AddComboItem(hwnd, kCodecCombo, kAutomaticText, 0);
+	for (int tab = 0; tab < kTabCount; ++tab)
+	{
+		AddComboItem(hwnd, kCodecCombo, CodecChoiceText(tab, sinkCodecs).c_str(),
+					 CodecEntryValue(false, tab));
+	}
+	SendMessageW(combo, CB_SETCURSEL, selected, 0);
+	if (state != nullptr)
+	{
+		state->codecChoices = sinkCodecs;
+	}
+}
+
 // The codec the table opens on: the stored choice when one is forced, otherwise the codec the
 // stream runs or the last negotiation chose, so the window starts on what is actually in use.
 int TabForState(const SinkState& state)
@@ -1426,7 +1493,9 @@ void ApplyLayout(HWND hwnd)
 	int stripWidth = 0;
 	for (int tab = 0; tab < kTabCount; ++tab)
 	{
-		codecWidth = MaxOf(codecWidth, TextWidth(dc, kTabInfo[tab].caption));
+		// The drop-down can show a caption with the "not advertised" mark, which is wider.
+		const std::wstring choice = std::wstring(kTabInfo[tab].caption) + kNotAdvertisedText;
+		codecWidth = MaxOf(codecWidth, TextWidth(dc, choice.c_str()));
 		stripWidth += TextWidth(dc, kTabInfo[tab].caption) + gap * 3;
 	}
 	const int codecComboMinWidth = codecWidth + arrow;
@@ -1875,12 +1944,7 @@ void CreateControls(HWND hwnd)
 	const HWND codecCombo = CreateChild(hwnd, L"COMBOBOX", L"",
 									  CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 0, 0, 10, kComboListHeight,
 									  kCodecCombo, font);
-	AddComboItem(hwnd, kCodecCombo, kAutomaticText, 0);
-	for (int tab = 0; tab < kTabCount; ++tab)
-	{
-		AddComboItem(hwnd, kCodecCombo, kTabInfo[tab].caption, CodecEntryValue(false, tab));
-	}
-	SendMessageW(codecCombo, CB_SETCURSEL, 0, 0);
+	BuildCodecChoices(hwnd);
 	if (state != nullptr)
 	{
 		AddTooltip(state->tooltip, hwnd, codecCombo, TipFor(kCodecCombo));
@@ -2256,6 +2320,11 @@ void RefreshStatus(HWND hwnd)
 		return;
 	}
 	state->status = status;
+	// A discovery changes which codecs the sink advertises, so the drop-down's marks follow it.
+	if (status.sinkCodecs != state->codecChoices)
+	{
+		BuildCodecChoices(hwnd);
+	}
 	RefreshStatusView(hwnd);
 }
 
