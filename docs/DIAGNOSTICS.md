@@ -27,10 +27,10 @@ field with its decimal and hex value.
 | `preference` | The stored codec choice and its parameters |
 | `encoder` | Whether the service has registered the encoders |
 | `latency`, `latency peak`, `worst gaps` | What the driver holds ahead of live audio and what that cost |
-| `pacing lead`, `buffered`, `capacity` | The lead in use and the two rings' fill |
+| `pacing lead`, `buffered`, `capacity` | The lead in use, the two rings' fill and the largest encoded frame the driver accepts |
 | `underruns`, `trimmed`, `not copied`, `service silence` | Audio lost or invented on the way to the sink |
 | `counters`, `last error` | Packet totals and the last transport failure |
-| `driver` | The driver build and its ABI; a mismatch means the tools and driver are from different builds |
+| `ABI`, `driver` | The driver interface version and build; a mismatch means the tools and driver are from different builds |
 
 Within `worst gaps`, `send` is split into the time the packet spent in the
 transport and the time from its completion until the media work item ran. Only

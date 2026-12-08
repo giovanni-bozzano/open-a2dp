@@ -107,7 +107,19 @@ TEST(StatusReport_FormatsTheSession)
 						 "32000 Hz, 2 ch, 16-bit; 16000 Hz, 2 ch, 16-bit (Windows opens the first)"));
 	CHECK(Contains(report, "Registered"));
 	CHECK(Contains(report, "packets 12"));
-	CHECK(Contains(report, "ABI " + std::to_string(Ioctl::kAbiVersion) + ", version 1.2.3+g7e02e16.dirty"));
+	// The interface version and the build are separate rows, and the driver row carries no
+	// buffer or packet limits of its own.
+	CHECK(Contains(report, "ABI             " + std::to_string(Ioctl::kAbiVersion)));
+	const size_t driverAt = report.find("driver          ");
+	CHECK(driverAt != std::string::npos);
+	if (driverAt != std::string::npos)
+	{
+		const size_t driverEnd = report.find('\n', driverAt);
+		CHECK(report.substr(driverAt, driverEnd - driverAt) ==
+			  "driver          1.2.3+g7e02e16.dirty (build 508)");
+	}
+	CHECK(Contains(report, "capacity        PCM 65536 B, frames 32768 B, max frame " +
+							  std::to_string(Ioctl::kMaxFramePayload) + " B"));
 	CHECK(Contains(report, "not reported yet") == false);
 	CHECK(Contains(report, "fallback") == false);
 	CHECK(Contains(report, "-- raw fields --") == false);

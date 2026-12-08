@@ -226,15 +226,17 @@ void AppendDriver(std::string& text, const Ioctl::VersionInfo& version)
 {
 	if (version.abiVersion != Ioctl::kAbiVersion)
 	{
-		AppendLine(text, "driver",
-				   Format("ABI %u, but this tool speaks ABI %u; update both from one build", version.abiVersion,
-						  Ioctl::kAbiVersion));
+		AppendLine(text, "ABI",
+				   Format("%u (this tool speaks ABI %u; they do not match; update both from one build)",
+						  version.abiVersion, Ioctl::kAbiVersion));
+		AppendLine(text, "driver", "not read; the ABI does not match");
 		return;
 	}
+	AppendLine(text, "ABI", Format("%u", version.abiVersion));
+	// The identity carries the product version and Git; the build number is the third version
+	// the binary has, so it is listed beside them rather than left to the raw fields.
 	AppendLine(text, "driver",
-			   Format("ABI %u, version %s, max frame %u B, rings PCM %u B, frames %u B", version.abiVersion,
-					  DriverIdentityText(version).c_str(), version.maxFramePayload,
-					  version.maxPcmRingBytes, version.maxFrameRingBytes));
+			   Format("%s (build %u)", DriverIdentityText(version).c_str(), version.buildNumber));
 }
 
 // Every field, so a value the formatted lines above do not show (a mask, a counter that was
@@ -617,7 +619,8 @@ void AppendLatency(std::string& text, const Ioctl::Status& status)
 
 // What the stream holds and how far ahead of the clock it runs. Milliseconds matter here: the
 // bytes alone do not say how far behind live a given format or bitrate runs.
-void AppendBuffers(std::string& text, const Ioctl::Status& status, const Ioctl::Preference& preference)
+void AppendBuffers(std::string& text, const Ioctl::Status& status, const Ioctl::Preference& preference,
+				   const Ioctl::VersionInfo* version)
 {
 	// The driver holds the lead at one access unit of the running codec, so a stored value below
 	// that is raised rather than served: a lead shorter than a packet can only be padded. The
@@ -632,8 +635,13 @@ void AppendBuffers(std::string& text, const Ioctl::Status& status, const Ioctl::
 	AppendLine(text, "buffered",
 			   Format("PCM %u ms of %u B, frames %u ms of %u B", status.pcmBufferedMs,
 					  status.pcmBufferedBytes, status.frameBufferedMs, status.frameBufferedBytes));
+	// The ring sizes and the largest record the driver accepts belong with the buffers, not in
+	// the driver's version line.
 	AppendLine(text, "capacity",
-			   Format("PCM %u B, frames %u B", status.pcmCapacity, status.frameCapacity));
+			   version != nullptr
+				   ? Format("PCM %u B, frames %u B, max frame %u B", status.pcmCapacity,
+							status.frameCapacity, version->maxFramePayload)
+				   : Format("PCM %u B, frames %u B", status.pcmCapacity, status.frameCapacity));
 	AppendLine(text, "counters",
 			   Format("packets %llu, dropped %llu, underruns %llu, send failures %llu, trimmed %llu B",
 					  status.packetsSent, status.framesDropped, status.underruns, status.sendFailures,
@@ -677,7 +685,7 @@ std::string BuildStatusReport(const StatusReportInput& input)
 	AppendPreference(text, preference);
 	// Capitalised like the other states the report prints as a value ("Running", "Paused").
 	AppendLine(text, "encoder", status.encoderRegistered != 0 ? "Registered" : "Not registered");
-	AppendBuffers(text, status, preference);
+	AppendBuffers(text, status, preference, input.version);
 	if (input.version != nullptr)
 	{
 		AppendDriver(text, *input.version);
