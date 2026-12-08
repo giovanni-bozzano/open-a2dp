@@ -12,7 +12,7 @@
 //
 // PCM comes
 // from the shared ring in the endpoint's own depth: 16-bit stereo goes to the encoder
-// unchanged, and a 24-in-32 ring is narrowed per sample with the rounding the kernel SBC path
+// unchanged, and a packed 24-bit ring is narrowed per sample with the rounding the kernel SBC path
 // uses. No OS calls, no threads: the service supplies the encoder, the clock and the rings.
 
 #include <OpenA2dp/IA2dpCodec.h>
@@ -30,7 +30,7 @@ namespace OpenA2dp {
 struct LdacStreamParams {
 	uint32_t sampleRate = 48000;
 	uint16_t channels = 2;
-	// Depth of the PCM in the ring: 16 for a 16-bit endpoint, 24 for 24-in-32.
+	// Depth of the PCM in the ring: 16 for a 16-bit endpoint, 24 for packed 24-bit.
 	uint16_t bitsPerSample = Ldac::kBitsPerSample;
 	// Encode quality mode the stream runs at, for the status report; the encoder itself
 	// already holds it.

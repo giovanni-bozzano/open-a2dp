@@ -4,10 +4,10 @@
 
 using namespace OpenA2dpDriver::Audio;
 
-// Reads `frames` interleaved frames into a 16-bit buffer. The endpoint can be opened at
-// 24-in-32 (when aptX HD is available), in which case the kernel encoder still takes 16-bit
-// samples: the top 16 bits of each left-justified sample are the value, so the wide form is
-// truncated down rather than refused.
+// Reads `frames` interleaved frames into a 16-bit buffer. The endpoint can be opened at packed
+// 24-bit (when aptX HD is available), in which case the kernel encoder still takes 16-bit
+// samples: a packed sample widens to the left-justified word and is narrowed with rounding
+// rather than refused.
 // Caller holds AudioLock, so the format is read as one set and the copy cannot trim the ring
 // while this reads it.
 static ULONG ReadPcmLocked(_In_ DEVICE_CONTEXT* ctx, _Out_writes_(frames * AudioChannels) INT16* pcm, _In_ ULONG frames)
@@ -41,7 +41,8 @@ static ULONG ReadPcmLocked(_In_ DEVICE_CONTEXT* ctx, _Out_writes_(frames * Audio
 		return bytes / frameBytes;
 	}
 
-	const ULONG sourceFrameBytes = channels * sizeof(INT32);
+	const ULONG sourceSampleBytes = 3;
+	const ULONG sourceFrameBytes = channels * sourceSampleBytes;
 	const ULONG destinationFrameBytes = channels * sizeof(INT16);
 	ULONG available = ring.ReadableBytes();
 	available -= available % sourceFrameBytes;
@@ -68,9 +69,8 @@ static ULONG ReadPcmLocked(_In_ DEVICE_CONTEXT* ctx, _Out_writes_(frames * Audio
 			INT16* destination = pcm + (written + frame) * channels;
 			for (ULONG channel = 0; channel < channels; ++channel)
 			{
-				INT32 sample = 0;
-				RtlCopyMemory(&sample, source + channel * sizeof(INT32), sizeof(sample));
-				destination[channel] = Pcm::Narrow24To16(sample);
+				destination[channel] =
+					Pcm::Narrow24To16(Pcm::WidenPacked24(source + channel * sourceSampleBytes));
 			}
 		}
 		consumed += chunk;

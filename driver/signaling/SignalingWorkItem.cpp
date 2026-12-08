@@ -148,14 +148,14 @@ static bool DesiredCodec(DEVICE_CONTEXT* ctx, Avdtp::CodecType& codec, uint32_t&
 	const LONG sinkCodecs = InterlockedCompareExchange(&ctx->SinkCodecs, 0, 0);
 	const auto offers = [sinkCodecs](uint32_t bit) { return sinkCodecs != 0 && (sinkCodecs & static_cast<LONG>(bit)) != 0; };
 	// aptX HD runs on a stereo pin of either depth: 16-bit is expanded exactly to the 24-bit
-	// words by the encoder, and 24-in-32 is handed over unchanged.
+	// words by the encoder, and packed 24-bit fills those same words.
 	const bool hdUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptxHd) && offers(Ioctl::kSinkCodecAptxHd) &&
 		(ctx->PinValidBits == 16 || ctx->PinValidBits == AptxHd::kBitsPerSample) &&
 		ctx->PinChannels == 2;
-	// Classic aptX takes 16-bit PCM and narrows a 24-in-32 pin in the service, in stereo.
+	// Classic aptX takes 16-bit PCM and narrows a 24-bit pin in the service, in stereo.
 	const bool aptxUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecAptx) && offers(Ioctl::kSinkCodecAptx) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Aptx::kBitsPerSample) && ctx->PinChannels == 2;
-	// LDAC likewise narrows a 24-in-32 pin, and needs a link that carries its 2-DH5 payload.
+	// LDAC likewise narrows a 24-bit pin, and needs a link that carries its 2-DH5 payload.
 	const size_t ldacPayload = MediaSelectionPayload(ctx);
 	const bool ldacUsable = ServiceCodecRegistered(ctx, Ioctl::kCodecLdac) && offers(Ioctl::kSinkCodecLdac) &&
 		AptxPinDepthUsable(ctx->PinValidBits, Ldac::kBitsPerSample) && ctx->PinChannels == 2 &&
@@ -611,7 +611,7 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	const bool parametersDiffer = ctx->AppliedPreferenceParameters != parameters;
 	// aptX HD reads the endpoint at the depth the service started with, and that depth is not
 	// part of the AVDTP configuration: a 16-bit stream stays negotiated while the endpoint moves
-	// to 24-in-32. The service would then read 16-bit frames from a 24-in-32 ring, so the stream
+	// to packed 24-bit. The service would then read 16-bit frames from a packed 24-bit ring, so the stream
 	// is restarted when the pin depth no longer matches the running service.
 	const bool depthDiffers = ctx->ActiveCodec == Ioctl::kCodecAptxHd &&
 		InterlockedCompareExchange(&ctx->MediaMode, 0, 0) == MediaModeService &&

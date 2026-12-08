@@ -427,7 +427,7 @@ classic aptX but not aptX HD.
    endpoint listing at 16-bit and the same AVDTP connection moves to classic aptX, which
    plays whether or not the engine reopens the stream at that depth (a still-24-bit stream
    is narrowed in the service); forcing `codec aptxhd` rebuilds the listing at the stored HD
-   depth (16-bit by default, 24-in-32 with `--hd-depth 24`), logs `jack unplugged for 80 ms so
+   depth (16-bit by default, packed 24-bit with `--hd-depth 24`), logs `jack unplugged for 80 ms so
    Windows rebuilds the endpoint` so the engine reopens the stream at that depth, and
    switches back. Expect a brief silence at each change, not a reconnect.
 4. `OpenA2dpCtl codec aptx` on a sink that does not advertise it: refused, stored

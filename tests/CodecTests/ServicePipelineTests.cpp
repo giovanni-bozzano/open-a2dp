@@ -58,10 +58,10 @@ struct Timeline {
 	uint64_t silence = 0;
 };
 
-// Stereo tone, 16-bit or 24-in-32, left-justified like the endpoint writes it.
+// Stereo tone, 16-bit or packed 24-bit, as the endpoint writes it.
 void FeedPcm(TestRing& ring, uint32_t frames, uint32_t rate, bool wide, uint32_t& phase)
 {
-	std::vector<uint8_t> bytes(static_cast<size_t>(frames) * (wide ? 8u : 4u));
+	std::vector<uint8_t> bytes(static_cast<size_t>(frames) * (wide ? 6u : 4u));
 	uint8_t* out = bytes.data();
 	for (uint32_t i = 0; i < frames; ++i) {
 		const double angle = 2.0 * 3.14159265358979323846 * 440.0 * phase / rate;
@@ -69,10 +69,15 @@ void FeedPcm(TestRing& ring, uint32_t frames, uint32_t rate, bool wide, uint32_t
 		const int16_t right = static_cast<int16_t>(std::cos(angle) * 9000.0);
 		++phase;
 		if (wide) {
-			const int32_t samples[2] = {static_cast<int32_t>(left) * 65536,
-										static_cast<int32_t>(right) * 65536};
-			std::memcpy(out, samples, sizeof(samples));
-			out += sizeof(samples);
+			// The same 16-bit values left-justified in packed 24-bit samples: the low byte is
+			// zero and the sample's high byte is the sign-extended eighth bit.
+			for (const int16_t sample : {left, right}) {
+				const uint32_t word = static_cast<uint32_t>(static_cast<uint16_t>(sample)) << 8;
+				out[0] = static_cast<uint8_t>(word);
+				out[1] = static_cast<uint8_t>(word >> 8);
+				out[2] = static_cast<uint8_t>(word >> 16);
+				out += 3;
+			}
 		} else {
 			const int16_t samples[2] = {left, right};
 			std::memcpy(out, samples, sizeof(samples));

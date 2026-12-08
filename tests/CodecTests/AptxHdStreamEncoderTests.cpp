@@ -24,8 +24,23 @@ struct TestRing {
 	}
 };
 
-// The same audio in the two depths the endpoint can carry: 16-bit samples, and the 24-in-32
-// words a 24-bit stream would carry for them.
+// Packed 24-bit stereo, the form a 24-bit endpoint carries: three little-endian bytes a
+// sample, sign in bit 23. The 24-bit value is left-justified in the word first so the helper
+// can take the same values the encoder tests use.
+void WritePacked24(TestRing& ring, int32_t left, int32_t right)
+{
+	const uint32_t values[2] = {static_cast<uint32_t>(left) << 8, static_cast<uint32_t>(right) << 8};
+	uint8_t bytes[6];
+	for (uint32_t i = 0; i < 2; ++i) {
+		bytes[i * 3] = static_cast<uint8_t>(values[i]);
+		bytes[i * 3 + 1] = static_cast<uint8_t>(values[i] >> 8);
+		bytes[i * 3 + 2] = static_cast<uint8_t>(values[i] >> 16);
+	}
+	REQUIRE(ring.view.Write(bytes, sizeof(bytes)));
+}
+
+// The same audio in the two depths the endpoint can carry: 16-bit samples, and the packed
+// 24-bit samples a 24-bit stream would carry for them.
 void WriteNarrowPcm(TestRing& ring, int16_t firstSample, uint32_t frames)
 {
 	for (uint32_t frame = 0; frame < frames; ++frame) {
@@ -39,20 +54,17 @@ void WriteNarrowPcm(TestRing& ring, int16_t firstSample, uint32_t frames)
 void WriteWideShiftedPcm(TestRing& ring, int16_t firstSample, uint32_t frames)
 {
 	for (uint32_t frame = 0; frame < frames; ++frame) {
-		const int32_t samples[2] = {
-			static_cast<int32_t>(static_cast<int16_t>(firstSample + static_cast<int16_t>(frame))) << 16,
-			static_cast<int32_t>(static_cast<int16_t>(firstSample - static_cast<int16_t>(frame))) << 16};
-		REQUIRE(ring.view.Write(samples, sizeof(samples)));
+		WritePacked24(ring, static_cast<int16_t>(firstSample + static_cast<int16_t>(frame)),
+			static_cast<int16_t>(firstSample - static_cast<int16_t>(frame)));
 	}
 }
 
-// 24-in-32 stereo PCM: the low byte is always zero, as Windows writes it.
+// Packed 24-bit stereo PCM: three bytes a sample, the low byte zero.
 void WriteWidePcm(TestRing& ring, int32_t firstSample, uint32_t frames)
 {
 	for (uint32_t frame = 0; frame < frames; ++frame) {
-		int32_t samples[2] = {(firstSample + static_cast<int32_t>(frame)) << 8,
-							  (firstSample - static_cast<int32_t>(frame)) << 8};
-		REQUIRE(ring.view.Write(samples, sizeof(samples)));
+		WritePacked24(ring, firstSample + static_cast<int32_t>(frame),
+			firstSample - static_cast<int32_t>(frame));
 	}
 }
 
@@ -173,7 +185,7 @@ TEST(AptxHdStream_ShortRingLeadsWithSilence)
 	REQUIRE(stream.Pump(0, pcm.view, frames.view, 8));
 
 	CHECK_EQ(stream.Stats().records, uint64_t{6});
-	CHECK_EQ(stream.Stats().pcmBytes, uint64_t{440 * 8});
+	CHECK_EQ(stream.Stats().pcmBytes, uint64_t{440 * 6});
 	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
 }
 

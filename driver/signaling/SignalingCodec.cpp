@@ -387,8 +387,8 @@ uint32_t SelectConfig(void* context, Avdtp::CodecType codec, const uint8_t* remo
 		{
 			return 0;
 		}
-		// Both encoders are stereo. HD takes 24-in-32, or 16-bit which the service expands;
-		// classic takes 16-bit and narrows a 24-in-32 pin in the service. Anything else would
+		// Both encoders are stereo. HD takes packed 24-bit, or 16-bit which the service expands;
+		// classic takes 16-bit and narrows a 24-bit pin in the service. Anything else would
 		// need a conversion this path does not do, so the stream falls back to a codec that
 		// fits instead.
 		if (ctx->PinChannels != 2 || !AptxPinDepthUsable(ctx->PinValidBits, bitsPerSample))

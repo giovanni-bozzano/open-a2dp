@@ -3,7 +3,7 @@
 namespace OpenA2dpDriver::Media
 {
 // Validates the configured aptX HD IE and hands the stream to the encoder service. The
-// service reads the endpoint's PCM from the ring - 24-in-32, or 16-bit which it expands
+// service reads the endpoint's PCM from the ring - packed 24-bit, or 16-bit which it expands
 // exactly - and writes records whose payload is the concatenated 6-byte frames; the driver
 // only adds the RTP header.
 void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)

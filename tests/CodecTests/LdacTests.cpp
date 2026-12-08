@@ -393,19 +393,31 @@ TEST(Ldac_StreamReadsTheRingItIsGiven)
 	CHECK_EQ(stream.Stats().pcmBytes, consumed * 4);
 	CHECK_EQ(pcm.view.ReadableBytes(), uint32_t{2944 * 4} - static_cast<uint32_t>(consumed * 4));
 
-	// A restart is the same stream, not a new one: the PCM still in the ring is its first audio,
-	// read at the wider layout now, with only the rest of the preroll as lead silence in front.
-	// None of it is a gap, and none of it is lost: what was not read yet waits for its unit.
+	// A stream started at the wider layout reads packed 24-bit frames from a ring of its own.
+	// None of it is a gap and none is lost: what the clock does not need yet waits for its unit.
 	LdacStreamParams wide;
 	wide.sampleRate = 44100;
 	wide.bitsPerSample = 24;
-	const uint32_t remaining = pcm.view.ReadableBytes();
+	TestRing widePcm(64 * 1024);
+	for (uint32_t frame = 0; frame < 2944; ++frame) {
+		const int16_t sweep = static_cast<int16_t>(frame);
+		const uint32_t values[2] = {static_cast<uint32_t>(static_cast<uint16_t>(sweep)) << 8,
+			static_cast<uint32_t>(static_cast<uint16_t>(-static_cast<int32_t>(sweep))) << 8};
+		uint8_t bytes[6];
+		for (uint32_t i = 0; i < 2; ++i) {
+			bytes[i * 3] = static_cast<uint8_t>(values[i]);
+			bytes[i * 3 + 1] = static_cast<uint8_t>(values[i] >> 8);
+			bytes[i * 3 + 2] = static_cast<uint8_t>(values[i] >> 16);
+		}
+		REQUIRE(widePcm.view.Write(bytes, sizeof(bytes)));
+	}
+	const uint32_t remaining = widePcm.view.ReadableBytes();
 	REQUIRE(stream.Start(MakeEncoder(kSampleRate44100), wide, 0));
-	REQUIRE(stream.Pump(0, pcm.view, frames.view, 64));
+	REQUIRE(stream.Pump(0, widePcm.view, frames.view, 64));
 	CHECK(stream.Stats().records > 0);
 	CHECK(stream.Stats().pcmBytes > 0);
 	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
-	CHECK_EQ(stream.Stats().pcmBytes + pcm.view.ReadableBytes(), uint64_t{remaining});
+	CHECK_EQ(stream.Stats().pcmBytes + widePcm.view.ReadableBytes(), uint64_t{remaining});
 	CHECK(stream.Stats().samples <= consumed);
 	CHECK_EQ(stream.Stats().encodeErrors, uint64_t{0});
 }

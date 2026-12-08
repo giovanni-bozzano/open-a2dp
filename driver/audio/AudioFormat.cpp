@@ -191,11 +191,12 @@ NTSTATUS AudioValidatePinFormat(_In_ DEVICE_CONTEXT* ctx, _In_ ACXDATAFORMAT for
 	const bool extensible = pcm.wFormatTag == WAVE_FORMAT_EXTENSIBLE;
 	const USHORT validBits = PcmValidBits(*wave);
 	const USHORT sampleBytes = AudioRenderSampleBytes(validBits);
-	// PCM only, in the depths the endpoint lists: 16-bit samples, and 24 bits in a 32-bit
-	// container. A plain WAVEFORMATEX has no valid-bits field, so it cannot describe 24-bit.
+	// PCM only, in the depths the endpoint lists: 16-bit samples, and packed 24-bit, three
+	// bytes a sample. A plain WAVEFORMATEX has no valid-bits field, so its container depth is
+	// the depth it describes, which is exactly packed 24-bit.
 	bool pcmFormat = IsEqualGUID(wave->DataFormat.MajorFormat, KSDATAFORMAT_TYPE_AUDIO) &&
 		IsEqualGUID(wave->DataFormat.SubFormat, KSDATAFORMAT_SUBTYPE_PCM) &&
-		(validBits == 16 || (extensible && validBits == 24)) &&
+		(validBits == 16 || validBits == 24) &&
 		pcm.wBitsPerSample == sampleBytes * 8 && pcm.nBlockAlign == pcm.nChannels * sampleBytes &&
 		pcm.nAvgBytesPerSec == pcm.nSamplesPerSec * pcm.nBlockAlign;
 	if (extensible)
@@ -221,7 +222,7 @@ NTSTATUS AudioValidatePinFormat(_In_ DEVICE_CONTEXT* ctx, _In_ ACXDATAFORMAT for
 	const ULONG listed = ctx->FormatsListed;
 	for (ULONG i = 0; i < AudioRenderFormatCount; ++i)
 	{
-		// The depth is part of the check, because 24-in-32 follows aptX HD rather than SBC.
+		// The depth is part of the check, because 24-bit follows aptX HD rather than SBC.
 		if (pcmFormat && (listed & (1u << i)) != 0 &&
 			pcm.nSamplesPerSec == AudioRenderRateAt(i) && pcm.nChannels == AudioRenderChannelsAt(i) &&
 			validBits == AudioRenderValidBitsAt(i))
@@ -291,11 +292,11 @@ bool HdRuns(_In_ DEVICE_CONTEXT* ctx, const Ioctl::Preference& preference)
 	return !ldacRuns;
 }
 
-// Whether the endpoint carries 24-in-32 instead of 16-bit. It does only when the stream will
-// run aptX HD and the stored HD depth is 24: the default 16-bit endpoint feeds HD by expanding
-// each sample in the encoder. Windows picks whatever listed format it likes and ignores the
-// order, so the endpoint only ever lists one depth: offering both left it on a 24-in-32 stream
-// for codecs that take 16-bit.
+// Whether the endpoint carries packed 24-bit instead of 16-bit. It does only when the stream
+// will run aptX HD and the stored HD depth is 24: the default 16-bit endpoint feeds HD by
+// expanding each sample in the encoder. Windows picks whatever listed format it likes and
+// ignores the order, so the endpoint only ever lists one depth: offering both left it on a
+// 24-bit stream for codecs that take 16-bit.
 bool HdFormatsAvailable(_In_ DEVICE_CONTEXT* ctx)
 {
 	const Ioctl::Preference preference = StoredPreference(ctx);
@@ -340,7 +341,7 @@ bool CommitPinDefault(_In_ DEVICE_CONTEXT* ctx, _In_ ULONG index)
 }
 
 // 16-bit entries follow the sink's SBC formats or, where SBC cannot play them, its classic
-// aptX or LDAC formats. While the stream will run aptX HD at depth 24 only its 24-in-32 formats
+// aptX or LDAC formats. While the stream will run aptX HD at depth 24 only its 24-bit formats
 // are listed instead (HdFormatsAvailable); at depth 16 the list stays 16-bit and follows HD's own
 // 44.1/48 kHz stereo formats when HD will run, so the endpoint never offers both depths. The
 // high SBC rates (16 and 32 kHz) and LDAC's 88.2/96 kHz are only listed while the codec that owns
@@ -374,7 +375,7 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 	const bool forcedAptx = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
 		(preference.codec == Ioctl::kCodecAptx || preference.codec == Ioctl::kCodecAptxLl);
 	// LDAC plays 88.2 and 96 kHz as well, so its advertisement is what lists those formats, and
-	// it narrows a 24-in-32 stream the way classic aptX does.
+	// it narrows a 24-bit stream the way classic aptX does.
 	const bool ldacAvailable = ServiceCodecRegistered(ctx, Ioctl::kCodecLdac) &&
 		(sinkCodecs & static_cast<LONG>(Ioctl::kSinkCodecLdac)) != 0;
 	const bool forcedLdac = (preference.flags & Ioctl::kPreferenceForceCodec) != 0 &&
@@ -398,7 +399,7 @@ ULONG DesiredFormats(_In_ DEVICE_CONTEXT* ctx)
 		bool keep = false;
 		if ((AudioRenderValidBitsAt(i) == AptxHd::kBitsPerSample) != hdAvailable)
 		{
-			// One depth at a time (HdFormatsAvailable): 24-in-32 for aptX HD, 16-bit otherwise.
+			// One depth at a time (HdFormatsAvailable): 24-bit for aptX HD, 16-bit otherwise.
 			keep = false;
 		}
 		else if (hdAvailable)

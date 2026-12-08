@@ -461,7 +461,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 									ctx->Preference.sbcFramesPerPacket != in->sbcFramesPerPacket;
 			const bool aacChanged = ctx->Preference.aacBitrate != in->aacBitrate;
 			const bool ldacChanged = ctx->Preference.ldacQuality != in->ldacQuality;
-			// The depth moves the endpoint between 16-bit and 24-in-32, so it changes the list and
+			// The depth moves the endpoint between 16-bit and packed 24-bit, so it changes the list and
 			// has to be stored even when no codec or negotiated parameter moved with it.
 			hdDepthChanged = ctx->Preference.aptxHdBitDepth != in->aptxHdBitDepth;
 			// The lead shapes the stream of the codec it belongs to, so only the running codec's
@@ -529,7 +529,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			if (selectionChanged || hdDepthChanged)
 			{
 				// Another codec pins another stored format, and the HD depth switches between
-				// 16-bit and 24-in-32, so the listed formats follow either in place; a list that
+				// 16-bit and packed 24-bit, so the listed formats follow either in place; a list that
 				// did not move logs and notifies nothing.
 				const ULONG listedBefore = ctx->FormatsListed;
 				const ULONG firstBefore = ctx->FirstListedIndex;

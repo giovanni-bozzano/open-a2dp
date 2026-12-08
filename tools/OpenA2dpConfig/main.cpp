@@ -988,9 +988,8 @@ constexpr FieldTip kFieldTips[] = {
 	 L"How aptX HD is fed: 16-bit (default) or 24-bit.\n\n"
 	 L"16-bit keeps the endpoint on the format Windows creates reliably; each sample is "
 	 L"expanded exactly to the 24-bit word aptX HD encodes, so nothing the source carried is "
-	 L"lost. 24-bit makes the endpoint list a 24-in-32 stream instead. Choose it only if the "
-	 L"player and Windows create that stream, because some systems fail to start audio with "
-	 L"it. The change applies at the next stream start."},
+	 L"lost. 24-bit makes the endpoint list a packed 24-bit stream instead, so Windows hands "
+	 L"the encoder its full 24-bit samples. The change applies at the next stream start."},
 	{kPacingLeadCombo,
 	 L"How far ahead of Windows' audio clock the driver sends this codec's sound. This is the "
 	 L"main latency control for that codec. The value belongs to the codec whose tab is open, "

@@ -64,7 +64,7 @@ Commands:
             stream of that codec is kept before it is suspended, so a short break
             resumes without a START; --ldac-quality picks LDAC's 990, 660 or
             330 kbps mode; --hd-depth feeds aptX HD from 16-bit (the default,
-            expanded exactly in the encoder) or from a 24-in-32 endpoint
+            expanded exactly in the encoder) or from a packed 24-bit endpoint
             stream. 0 restores the driver default
             (--allocation default), and the sink's advertised limits still apply.
             Without a codec name the stored selection is kept and only the
@@ -125,7 +125,7 @@ Options:
   --hd-depth <d>    aptX HD's input depth: 16 (default) keeps the 16-bit
                     endpoint Windows creates reliably and expands each sample
                     exactly to the 24-bit word the encoder takes; 24 makes the
-                    endpoint list 24-in-32 instead. 0 restores the default.
+                    endpoint list packed 24-bit instead. 0 restores the default.
   --frames <n>      SBC frames per media packet for `codec`, 0 (fill the
                     packet) or 1..15. Fewer frames is a shorter packet, less
                     audio buffered per packet and more packets per second.

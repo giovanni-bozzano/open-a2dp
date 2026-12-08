@@ -29,10 +29,9 @@ RENDER_FORMAT RenderFormats[AudioRenderFormatCount];
 using namespace OpenA2dpDriver::Audio;
 
 // One PCM format per render rate, channel count and depth; everything else is identical.
-// The 24-bit entries carry 24 valid bits in a 32-bit container, left-justified the way
-// Windows describes 24-bit audio, so a 24-bit sample keeps its bytes in the ring. Called
-// once from DriverEntry: every endpoint lists this table, so it must not change once a
-// device has started.
+// The 24-bit entries are packed 24-bit PCM, three bytes a sample, the form Windows creates a
+// shared-mode 24-bit stream at. Called once from DriverEntry: every endpoint lists this
+// table, so it must not change once a device has started.
 void BuildRenderFormats()
 {
 	for (ULONG i = 0; i < AudioRenderFormatCount; ++i)

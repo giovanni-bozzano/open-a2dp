@@ -576,7 +576,7 @@ TEST(AacStream_StopStopsEncoding)
 	CHECK_EQ(stream.Stats().records, records);
 }
 
-TEST(AacStream_Converts24In32RingToEncoderInput)
+TEST(AacStream_ConvertsPacked24RingToEncoderInput)
 {
 	TestRing pcm(64 * 1024);
 	TestRing frames(64 * 1024);
@@ -588,10 +588,10 @@ TEST(AacStream_Converts24In32RingToEncoderInput)
 	AacStreamEncoder stream;
 	REQUIRE(stream.Start(std::move(encoder), params, 0));
 
-	// Two blocks of 24-in-32 stereo: the top 16 bits are the AAC input, the low byte is
-	// always zero in Windows' left-justified layout.
+	// Two blocks of packed 24-bit stereo: the top 16 bits are the AAC input, and the low byte
+	// of Windows' left-justified word is not carried.
 	for (uint32_t frame = 0; frame < 2 * Ioctl::kAacSamplesPerFrame; ++frame) {
-		const int32_t samples[2] = {0x12345600, 0x56789A00};
+		const uint8_t samples[6] = {0x56, 0x34, 0x12, 0x9A, 0x78, 0x56};
 		REQUIRE(pcm.view.Write(samples, sizeof(samples)));
 	}
 
@@ -599,7 +599,7 @@ TEST(AacStream_Converts24In32RingToEncoderInput)
 	// 60 ms of preroll asks for 2646 samples: 598 of lead in front of the 2048 buffered make two
 	// whole blocks, and the rest waits for the PCM that follows it.
 	REQUIRE(fake->blocks.size() == size_t{2});
-	CHECK_EQ(stream.Stats().pcmBytes, uint64_t{(2 * Ioctl::kAacSamplesPerFrame - 598) * 8});
+	CHECK_EQ(stream.Stats().pcmBytes, uint64_t{(2 * Ioctl::kAacSamplesPerFrame - 598) * 6});
 	CHECK_EQ(stream.Stats().silenceSamples, uint64_t{0});
 	CHECK_EQ(fake->blocks[0][598 * 2], int16_t{0x1234});     // 0x56 rounds down
 	CHECK_EQ(fake->blocks[0][598 * 2 + 1], int16_t{0x5679}); // 0x9A rounds up

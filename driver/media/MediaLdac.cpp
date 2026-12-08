@@ -16,7 +16,7 @@ void StartLdac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 		return;
 	}
 	const uint32_t sampleRate = Ldac::RateValue(sampleRates);
-	// The encoder takes 16-bit stereo by definition; the service narrows a 24-in-32 ring, so
+	// The encoder takes 16-bit stereo by definition; the service narrows a packed 24-bit ring, so
 	// the endpoint may run either depth.
 	const PinFormat pin = SnapshotPinFormat(ctx);
 	if (sampleRate == 0 || sampleRate != pin.sampleRate || pin.channels != 2 ||

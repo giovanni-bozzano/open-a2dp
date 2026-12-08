@@ -4,6 +4,7 @@
 #include <OpenA2dp/FrameRecord.h>
 #include <OpenA2dp/LatencyBudget.h>
 #include <OpenA2dp/PcmDepth.h>
+#include <OpenA2dp/PcmDepth.h>
 
 #include <algorithm>
 #include <cstring>
@@ -61,7 +62,7 @@ bool AptxStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AptxS
 		return false;
 	}
 	const uint32_t sampleBytes = static_cast<uint32_t>(params.channels) * 2u;
-	const uint32_t ringSampleBytes = static_cast<uint32_t>(params.channels) * (convert24 ? 4u : 2u);
+	const uint32_t ringSampleBytes = static_cast<uint32_t>(params.channels) * (convert24 ? 3u : 2u);
 
 	try {
 		pcmRecord_.assign(static_cast<size_t>(recordSamples) * ringSampleBytes, 0);
@@ -196,15 +197,14 @@ bool AptxStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& frames
 		return false;
 	}
 
-	// A wide ring holds 24-in-32 words; the encoder takes the top 16 bits of each, rounded the
-	// way the kernel SBC path narrows the same ring.
+	// A wide ring holds packed 24-bit samples; the encoder takes the top 16 bits of each,
+	// rounded the way the kernel SBC path narrows the same ring.
 	const uint8_t* encodeBase = pcmRecord_.data();
 	if (convert24_) {
 		const uint32_t words = totalSamples * params_.channels;
 		for (uint32_t word = 0; word < words; ++word) {
-			int32_t sample = 0;
-			std::memcpy(&sample, pcmRecord_.data() + static_cast<size_t>(word) * 4, sizeof(sample));
-			const int16_t narrow = Pcm::Narrow24To16(sample);
+			const int16_t narrow =
+				Pcm::Narrow24To16(Pcm::WidenPacked24(pcmRecord_.data() + static_cast<size_t>(word) * 3));
 			std::memcpy(narrowRecord_.data() + static_cast<size_t>(word) * 2, &narrow, sizeof(narrow));
 		}
 		encodeBase = narrowRecord_.data();

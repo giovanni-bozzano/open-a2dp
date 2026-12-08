@@ -27,8 +27,8 @@ struct TestRing {
 };
 
 // Fills the ring with `frames` frames whose first byte counts up, so what survived a trim is
-// identifiable. `frameBytes` is the depth the endpoint runs at: eight for 24-in-32, four for
-// 16-bit.
+// identifiable. `frameBytes` is the depth the endpoint runs at: six for packed 24-bit, four
+// for 16-bit.
 void FillFrames(TestRing& ring, uint32_t frames, uint32_t frameBytes = kFrameBytes)
 {
 	std::vector<uint8_t> pcm(frames * frameBytes);
@@ -160,9 +160,10 @@ TEST(PcmBacklog_RejectsAnEmptyFrame)
 
 TEST(PcmBacklog_LimitFollowsTheFormat)
 {
-	// 80 ms of 16-bit stereo at 44.1 kHz is about 14 KB, and twice that in 24-in-32.
+	// 80 ms of 16-bit stereo at 44.1 kHz is about 14 KB, and half again as much in packed
+	// 24-bit.
 	CHECK_EQ(PcmBacklog::LimitBytes(kSampleRate, 4, 80), static_cast<uint32_t>(44100 * 4 * 80 / 1000));
-	CHECK_EQ(PcmBacklog::LimitBytes(kSampleRate, 8, 80), static_cast<uint32_t>(44100 * 8 * 80 / 1000));
+	CHECK_EQ(PcmBacklog::LimitBytes(kSampleRate, 6, 80), static_cast<uint32_t>(44100 * 6 * 80 / 1000));
 	CHECK_EQ(PcmBacklog::LimitBytes(0, 4, 80), uint32_t{0});
 }
 
@@ -186,7 +187,7 @@ TEST(PcmBacklog_TrimsAcrossTheRingWrap)
 // appear is a fault rather than the pacing itself.
 TEST(PcmBacklog_HealthyRingIsNeverMeasured)
 {
-	const uint32_t depths[] = {4, 8}; // 16-bit, then 24-in-32
+	const uint32_t depths[] = {4, 6}; // 16-bit, then packed 24-bit
 	for (const uint32_t frameBytes : depths)
 	{
 		TestRing ring(256 * 1024);
@@ -210,7 +211,7 @@ TEST(PcmBacklog_HealthyRingIsNeverMeasured)
 // listener heard as one gap. It accumulates across stalls, like the other lifetime counters.
 TEST(PcmBacklog_APersistentStallIsMeasured)
 {
-	const uint32_t depths[] = {4, 8};
+	const uint32_t depths[] = {4, 6};
 	for (const uint32_t frameBytes : depths)
 	{
 		TestRing ring(256 * 1024);
@@ -247,22 +248,22 @@ TEST(PcmBacklog_APersistentStallIsMeasured)
 // unrelated wobbles would add up to a trim.
 TEST(PcmBacklog_OneOverLimitTickIsNotMeasured)
 {
-	constexpr uint32_t kFrameBytes8 = 8; // 24-in-32 stereo
+	constexpr uint32_t kFrameBytes24 = 6; // packed 24-bit stereo
 	constexpr uint32_t kLeadMs = 60;
 	TestRing ring(256 * 1024);
 	const uint32_t limit = PcmBacklog::LimitBytes(
-		kSampleRate, kFrameBytes8, LatencyBudget::RingLimitMs(kLeadMs, LatencyBudget::kPcmSlackMs));
-	const uint32_t lead = PcmBacklog::LimitBytes(kSampleRate, kFrameBytes8, kLeadMs);
+		kSampleRate, kFrameBytes24, LatencyBudget::RingLimitMs(kLeadMs, LatencyBudget::kPcmSlackMs));
+	const uint32_t lead = PcmBacklog::LimitBytes(kSampleRate, kFrameBytes24, kLeadMs);
 	const uint32_t wobble = kSampleRate * 30 / 1000; // 30 ms: past the slack, short of a stall
-	FillFrames(ring, (limit + wobble * kFrameBytes8) / kFrameBytes8, kFrameBytes8);
+	FillFrames(ring, (limit + wobble * kFrameBytes24) / kFrameBytes24, kFrameBytes24);
 
 	CopyTrimMeter meter;
-	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes24, kLeadMs), uint32_t{0});
 	// Back to the lead: the excess is gone, so its strike count is too.
 	ring.view.Discard(ring.view.ReadableBytes() - lead);
-	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes24, kLeadMs), uint32_t{0});
 	// Another single tick over is still the first observation of its own excess.
-	FillFrames(ring, wobble, kFrameBytes8);
-	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes8, kLeadMs), uint32_t{0});
+	FillFrames(ring, wobble, kFrameBytes24);
+	CHECK_EQ(meter.Observe(ring.view, kSampleRate, kFrameBytes24, kLeadMs), uint32_t{0});
 	CHECK_EQ(meter.trimmedBytes, uint64_t{0});
 }

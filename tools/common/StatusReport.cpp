@@ -177,7 +177,7 @@ void AppendPreference(std::string& text, const Ioctl::Preference& preference)
 	if (preference.aptxHdBitDepth != 0)
 	{
 		AppendLine(text, "aptX HD depth",
-			preference.aptxHdBitDepth == Ioctl::kHdBitDepth24 ? "24-bit (24-in-32 endpoint)"
+			preference.aptxHdBitDepth == Ioctl::kHdBitDepth24 ? "24-bit (packed endpoint)"
 																 : "16-bit (expanded to 24-bit)");
 	}
 	if (preference.sbcBitpool != 0)

@@ -54,7 +54,7 @@ bool AacStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const AacStr
 
 	const uint32_t bytesPerSample = static_cast<uint32_t>(params.channels) * 2u;
 	const uint32_t ringBytesPerSample =
-		static_cast<uint32_t>(params.channels) * (params.bitsPerSample == 24 ? 4u : 2u);
+		static_cast<uint32_t>(params.channels) * (params.bitsPerSample == 24 ? 3u : 2u);
 	try {
 		pcmBlock_.assign(static_cast<size_t>(samplesPerFrame) * bytesPerSample, 0);
 		if (params.bitsPerSample == 24) {
@@ -164,16 +164,15 @@ bool AacStreamEncoder::EncodeBlock(RingBufferView& pcm, RingBufferView& frames) 
 	uint32_t available = 0;
 	uint32_t availableSamples = 0;
 	if (convert24_) {
-		// The ring carries 24-in-32; the top 16 bits of each sample are the AAC input. A
+		// The ring carries packed 24-bit samples; the top 16 bits of each are the AAC input. A
 		// short read leaves the rest of the block silent, as the 16-bit path does.
 		available = pcm.ReadUpTo(ringBlock_.data(), wanted, ringBytesPerSample_);
 		pcmTrim_.NoteRead(available);
 		availableSamples = available / ringBytesPerSample_;
 		for (uint32_t frame = 0; frame < availableSamples; ++frame) {
 			for (uint16_t channel = 0; channel < params_.channels; ++channel) {
-				int32_t sample = 0;
-				std::memcpy(&sample, ringBlock_.data() + (frame * params_.channels + channel) * 4, sizeof(sample));
-				const int16_t narrow = Pcm::Narrow24To16(sample);
+				const int16_t narrow = Pcm::Narrow24To16(Pcm::WidenPacked24(
+					ringBlock_.data() + (frame * params_.channels + channel) * 3));
 				std::memcpy(pcmBlock_.data() + ((lead + frame) * params_.channels + channel) * 2, &narrow,
 							sizeof(narrow));
 			}

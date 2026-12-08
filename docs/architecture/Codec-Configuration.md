@@ -27,7 +27,7 @@ The list is built from what the codecs and the sink can actually run:
   32 kHz, AAC owns 32 kHz, and LDAC owns 88.2 and 96 kHz. Each depends on its
   encoder being registered and the sink advertising the rate.
 - The endpoint lists one depth at a time, because Windows picks any listed format
-  it likes and ignores their order. It lists 24-in-32 only while the stream will
+  it likes and ignores their order. It lists packed 24-bit only while the stream will
   run aptX HD and the stored HD depth is 24: HD forced, or the automatic choice
   with an aptX HD provider registered, the sink advertising HD and no LDAC that
   can run. Then only HD's own rates are listed. Otherwise the list is 16-bit;
@@ -57,7 +57,7 @@ requests are logged once per device start, not per request. ACX does not offer
 callback.
 
 `OnCreateStream` validates the stream as PCM the endpoint lists: 16-bit, or
-24-in-32 when such a format is listed. A format that differs from the negotiated
+packed 24-bit when such a format is listed. A format that differs from the negotiated
 one renegotiates AVDTP.
 
 Logs report `endpoint formats` with rate, channels and depth: provisional before
@@ -175,7 +175,7 @@ at its maximum.
 | Bitrate | 96 to 320 kbps, in the encoder's steps | Preference, capped by the sink and the media MTU |
 
 LDAC negotiates one of 44.1, 48, 88.2 or 96 kHz: the sink's own rate equal to the
-endpoint's, stereo only. A 24-in-32 endpoint is narrowed by the service. Quality
+endpoint's, stereo only. A packed 24-bit endpoint is narrowed by the service. Quality
 mode is local; it travels to the service in the stream start event and the sink is
 never told which mode is in use.
 
@@ -188,7 +188,7 @@ is already capped by it.
 PCM depth follows the codec, with one exception: aptX HD's `bitDepth` under
 `[aptxhd]` chooses 16 (the default) or 24. 16 keeps the endpoint at 16-bit and
 expands each sample exactly to the 24-bit word the encoder takes; 24 lists
-24-in-32 instead. [Protocol and codecs](Protocol-and-Codecs.md#pcm-depth) covers
+packed 24-bit instead. [Protocol and codecs](Protocol-and-Codecs.md#pcm-depth) covers
 the contract.
 
 SBC frames per packet is the packetization knob. The MTU normally decides how many

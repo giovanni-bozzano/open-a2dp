@@ -3,6 +3,7 @@
 #include <OpenA2dp/AptxHd.h>
 #include <OpenA2dp/FrameRecord.h>
 #include <OpenA2dp/LatencyBudget.h>
+#include <OpenA2dp/PcmDepth.h>
 
 #include <algorithm>
 #include <cstring>
@@ -58,11 +59,11 @@ bool AptxHdStreamEncoder::Start(std::unique_ptr<IA2dpEncoder> encoder, const Apt
 	const uint32_t sampleBytes = static_cast<uint32_t>(params.channels) * 4u;
 	const bool convert16 = params.bitsPerSample == 16;
 	const uint32_t ringSampleBytes =
-		static_cast<uint32_t>(params.channels) * (convert16 ? 2u : 4u);
+		static_cast<uint32_t>(params.channels) * (convert16 ? 2u : 3u);
 
 	try {
 		pcmRecord_.assign(static_cast<size_t>(recordSamples) * ringSampleBytes, 0);
-		wideRecord_.assign(convert16 ? static_cast<size_t>(recordSamples) * sampleBytes : 0, 0);
+		wideRecord_.assign(static_cast<size_t>(recordSamples) * sampleBytes, 0);
 		frameData_.assign(maxFrames * maxFrameBytes, 0);
 		frameSizes_.assign(maxFrames, 0);
 		payload_.assign(Ioctl::kMaxFramePayload, 0);
@@ -194,15 +195,27 @@ bool AptxHdStreamEncoder::EncodeRecord(RingBufferView& pcm, RingBufferView& fram
 
 	const size_t pcmFrameBytes = static_cast<size_t>(samplesPerFrame_) * sampleBytes_;
 	const uint8_t* encodePcm = pcmRecord_.data();
-	if (ringSampleBytes_ != sampleBytes_) {
-		// A 16-bit stream is the same audio at half the width: each sample takes the high word
-		// of the 24-in-32 sample the encoder reads, so the expansion adds no resolution but
-		// loses none either.
+	if (ringSampleBytes_ != sampleBytes_)
+	{
+		// A 16-bit sample takes the high word of the 24-in-32 word the encoder reads; a packed
+		// 24-bit sample takes its own three bytes with the low byte zero. Both expansions are
+		// exact, so neither adds resolution nor loses any.
 		auto* const wide = reinterpret_cast<int32_t*>(wideRecord_.data());
-		const auto* const narrow = reinterpret_cast<const int16_t*>(pcmRecord_.data());
 		const size_t count = static_cast<size_t>(totalSamples) * params_.channels;
-		for (size_t sample = 0; sample < count; ++sample) {
-			wide[sample] = static_cast<int32_t>(narrow[sample]) << 16;
+		if (params_.bitsPerSample == 16)
+		{
+			const auto* const narrow = reinterpret_cast<const int16_t*>(pcmRecord_.data());
+			for (size_t sample = 0; sample < count; ++sample)
+			{
+				wide[sample] = static_cast<int32_t>(narrow[sample]) << 16;
+			}
+		}
+		else
+		{
+			for (size_t sample = 0; sample < count; ++sample)
+			{
+				wide[sample] = Pcm::WidenPacked24(pcmRecord_.data() + sample * 3);
+			}
 		}
 		encodePcm = wideRecord_.data();
 	}

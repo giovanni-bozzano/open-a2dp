@@ -27,7 +27,7 @@ kernel pointer.
 
 ```mermaid
 flowchart LR
-    ENGINE["Windows audio engine"] --> ACX["ACX render endpoint<br/>PCM stereo, 16-bit or 24-in-32"]
+    ENGINE["Windows audio engine"] --> ACX["ACX render endpoint<br/>PCM stereo, 16-bit or packed 24-bit"]
     ACX --> PCM["PCM ring"]
     PCM --> SBC["SBC path<br/>kernel encoder"]
     PCM --> SERVICE["Service path<br/>AAC / aptX / aptX HD / LDAC"]

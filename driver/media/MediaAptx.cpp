@@ -18,7 +18,7 @@ void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t c
 		return;
 	}
 	const uint32_t sampleRate = (capabilities & Aptx::kSampleRate44100) != 0 ? 44100u : 48000u;
-	// The encoder is 16-bit stereo by definition; the service narrows a 24-in-32 ring, so the
+	// The encoder is 16-bit stereo by definition; the service narrows a packed 24-bit ring, so the
 	// endpoint may run either depth.
 	const PinFormat pin = SnapshotPinFormat(ctx);
 	const uint16_t bitsPerSample = ll ? AptxLl::kBitsPerSample : Aptx::kBitsPerSample;

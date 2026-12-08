@@ -60,10 +60,10 @@ inline constexpr ULONG AudioSampleRate = 44100;
 inline constexpr USHORT AudioChannels = 2;
 inline constexpr USHORT AudioBytesPerFrame = AudioChannels * sizeof(INT16);
 // The table itself lives in the ABI header, because Status reports the listed formats as a
-// bit per entry and the tools decode that mask with the same table. 24 is offered as 24-in-32,
-// the Windows convention: a 32-bit container with the valid bits left-justified and the low
-// byte zero, so the ring always holds whole samples. Only an encoder that takes 24-bit input
-// lists those depth entries.
+// bit per entry and the tools decode that mask with the same table. 24 is offered as packed
+// 24-bit PCM, three bytes a sample, the form Windows creates a shared-mode 24-bit stream at;
+// a 32-bit container with 24 valid bits is not a format the audio engine can open. Only an
+// encoder that takes 24-bit input lists those depth entries.
 inline constexpr ULONG AudioRenderRateCount = OpenA2dp::Ioctl::kEndpointRateCount;
 inline constexpr ULONG AudioRenderChannelCount = OpenA2dp::Ioctl::kRenderChannelCount;
 inline constexpr ULONG AudioRenderDepthCount = OpenA2dp::Ioctl::kRenderDepthCount;
@@ -81,13 +81,13 @@ constexpr USHORT AudioRenderValidBitsAt(ULONG index)
 {
 	return static_cast<USHORT>(OpenA2dp::Ioctl::RenderFormatValidBits(index));
 }
-// Bytes one sample occupies in the stream: 24 valid bits travel in a 32-bit container.
+// Bytes one sample occupies in the stream: 24-bit PCM is packed, three bytes a sample.
 constexpr USHORT AudioRenderSampleBytes(USHORT validBits)
 {
-	return validBits > 16 ? 4 : 2;
+	return validBits > 16 ? 3 : 2;
 }
-// The pin depth an aptX codec can run from. HD reads 24-in-32, or 16-bit which the service
-// expands exactly; classic takes 16-bit and narrows a 24-in-32 pin in the service with the
+// The pin depth an aptX codec can run from. HD reads 24-bit, or 16-bit which the service
+// expands exactly; classic takes 16-bit and narrows a 24-bit pin in the service with the
 // kernel SBC path's rounding.
 constexpr bool AptxPinDepthUsable(USHORT pinValidBits, USHORT codecBits) noexcept
 {
@@ -915,8 +915,8 @@ bool AudioSinkSupportsEndpointFormat(_In_ DEVICE_CONTEXT* ctx, ULONG codec, ULON
 ULONG AudioPinnedCodec(_In_ DEVICE_CONTEXT* ctx);
 
 // Reads up to frames of stereo PCM rendered by Windows; pads the rest with
-// silence. Returns the number of frames that came from the endpoint. Reads whole 16-bit
-// frames; a 24-in-32 stream is not encodable yet, so it reads nothing.
+// silence. Returns the number of frames that came from the endpoint. Reads whole frames at
+// the endpoint's depth: 16-bit samples, or packed 24-bit narrowed to what the encoder takes.
 _IRQL_requires_max_(DISPATCH_LEVEL)
 ULONG AudioReadPcm(_In_ DEVICE_CONTEXT* ctx, _Out_writes_(frames * AudioChannels) INT16* pcm, _In_ ULONG frames);
 

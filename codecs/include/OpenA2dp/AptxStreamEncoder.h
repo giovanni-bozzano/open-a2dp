@@ -11,7 +11,7 @@
 // time. The driver puts one record into one RTP packet.
 //
 // PCM comes from the shared ring in the endpoint's own depth: 16-bit stereo goes to the
-// encoder unchanged, and a 24-in-32 ring (the endpoint runs wide while aptX HD can) is
+// encoder unchanged, and a packed 24-bit ring (the endpoint runs wide while aptX HD can) is
 // narrowed per sample with the same rounding the kernel SBC path uses. No OS calls, no
 // threads: the service supplies the encoder, the clock and the rings.
 
@@ -30,7 +30,7 @@ namespace OpenA2dp {
 struct AptxStreamParams {
 	uint32_t sampleRate = 48000;
 	uint16_t channels = 2;
-	// Depth of the PCM in the ring: 16 for a 16-bit endpoint, 24 for 24-in-32.
+	// Depth of the PCM in the ring: 16 for a 16-bit endpoint, 24 for packed 24-bit.
 	uint16_t bitsPerSample = Aptx::kBitsPerSample;
 	// Real time the pacing sends ahead of the clock, from the stored preference; 0 keeps the
 	// default. A shorter lead lowers latency by spending the sink's jitter margin.

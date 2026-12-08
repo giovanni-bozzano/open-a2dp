@@ -86,7 +86,7 @@ constexpr uint32_t kServiceRecordMs = 10; // aptX HD and LDAC records; aptX: Apt
 
 // Ring capacities, bytes (powers of two). The frame ring holds ~1.6 s at 320 kbps. PCM is sized
 // by time at the widest stream the endpoint offers rather than as a count of bytes: 96 kHz
-// stereo in 24-in-32 is eight bytes a frame, and the ring has to hold the longest pacing lead
+// stereo in packed 24-bit is six bytes a frame, and the ring has to hold the longest pacing lead
 // the preference allows (kMaxPrerollMs) plus the trim slack, so a long lead is buffered instead
 // of trimmed or dropped. At 44.1 kHz stereo that leaves about 1.4 s of headroom.
 constexpr uint32_t kPcmRingBytes = 256 * 1024;
@@ -228,9 +228,9 @@ struct RegisterEncoderOut {
 	uint32_t maxFramePayload; // authoritative limit for the frame payload
 	uint32_t pcmSampleRate;   // endpoint rate Windows opened (44100 or 48000)
 	uint32_t pcmChannels;     // 1 or 2
-	// Valid bits per sample in the PCM ring: 16 is int16, 24 is 24-in-32 (left-justified in
-	// an int32, low byte zero). The ring carries the endpoint's depth, so a service encoder
-	// that wants another depth converts it.
+	// Valid bits per sample in the PCM ring: 16 is int16, 24 is packed 24-bit (three bytes a
+	// sample, sign in bit 23). The ring carries the endpoint's depth, so a service encoder
+	// that wants another depth widens or narrows it.
 	uint32_t pcmValidBits;
 	uint32_t reserved[2];
 };
@@ -416,8 +416,8 @@ struct Status {
 
 // aptX HD takes 24-bit input. A 16-bit endpoint is what Windows creates reliably, and the
 // encoder expands it exactly to the 24-bit words (one left shift of the same sample), so
-// 16-bit is the default; 24 makes the endpoint list 24-in-32 instead and is an opt-in because
-// some systems fail to create that stream.
+// 16-bit is the default; 24 makes the endpoint list packed 24-bit instead, so Windows hands
+// the encoder its full 24-bit samples.
 constexpr uint32_t kHdBitDepth16 = 16;
 constexpr uint32_t kHdBitDepth24 = 24;
 constexpr uint32_t EffectiveHdBitDepth(uint32_t stored) noexcept
@@ -448,7 +448,7 @@ struct Preference {
 	uint32_t ldacQuality;
 	// aptX HD's input depth: 0 = kHdBitDepth16, otherwise kHdBitDepth16 or kHdBitDepth24. At 16
 	// the endpoint stays 16-bit and the encoder expands each sample; at 24 the endpoint lists
-	// 24-in-32 and the encoder takes the words unchanged.
+	// packed 24-bit and the encoder widens each sample unchanged.
 	uint32_t aptxHdBitDepth;
 	// How long a paused endpoint keeps each codec's stream before it is suspended, in
 	// milliseconds, indexed by kCodec*: 0 is kPauseGraceMs, otherwise

@@ -469,7 +469,7 @@ inline size_t Write(const Settings& settings, char* text, size_t capacity) noexc
 			if (preference.aptxHdBitDepth != 0)
 			{
 				writer.String("# 16 feeds the 24-bit encoder from a 16-bit stream; 24 needs a "
-							  "24-in-32 stream.\r\nbitDepth = ");
+							  "packed 24-bit stream.\r\nbitDepth = ");
 				writer.Number(preference.aptxHdBitDepth);
 				writer.String("\r\n");
 			}

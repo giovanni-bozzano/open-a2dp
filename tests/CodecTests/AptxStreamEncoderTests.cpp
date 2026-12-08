@@ -35,14 +35,21 @@ void WritePcm(TestRing& ring, int16_t firstSample, uint32_t frames)
 	}
 }
 
-// The same sweep written as 24-in-32, left-justified like the endpoint writes it.
+// The same sweep written as packed 24-bit, three bytes a sample, like the endpoint writes it.
 void WriteWidePcm(TestRing& ring, int16_t firstSample, uint32_t frames)
 {
 	for (uint32_t frame = 0; frame < frames; ++frame) {
-		const int32_t left = static_cast<int32_t>(firstSample + static_cast<int16_t>(frame)) * 65536;
-		const int32_t right = static_cast<int32_t>(firstSample - static_cast<int16_t>(frame)) * 65536;
-		int32_t samples[2] = {left, right};
-		REQUIRE(ring.view.Write(samples, sizeof(samples)));
+		const int16_t left = static_cast<int16_t>(firstSample + static_cast<int16_t>(frame));
+		const int16_t right = static_cast<int16_t>(firstSample - static_cast<int16_t>(frame));
+		uint8_t bytes[6];
+		const uint32_t values[2] = {static_cast<uint32_t>(static_cast<uint16_t>(left)) << 8,
+			static_cast<uint32_t>(static_cast<uint16_t>(right)) << 8};
+		for (uint32_t i = 0; i < 2; ++i) {
+			bytes[i * 3] = static_cast<uint8_t>(values[i]);
+			bytes[i * 3 + 1] = static_cast<uint8_t>(values[i] >> 8);
+			bytes[i * 3 + 2] = static_cast<uint8_t>(values[i] >> 16);
+		}
+		REQUIRE(ring.view.Write(bytes, sizeof(bytes)));
 	}
 }
 
@@ -350,9 +357,9 @@ TEST(AptxStream_ShortRingWaitsThenBecomesSilence)
 	CHECK_EQ(stream.Stats().encodeErrors, uint64_t{0});
 }
 
-// The endpoint runs 24-in-32 while aptX HD can, so classic must encode from that ring too.
-// Narrowing left-justified 24-bit samples rounds back to the original int16 value, so both
-// rings must produce the same codewords and the same timestamp accounting.
+// The endpoint runs packed 24-bit while aptX HD can, so classic must encode from that ring
+// too. Narrowing packed 24-bit samples rounds back to the original int16 value, so both rings
+// must produce the same codewords and the same timestamp accounting.
 TEST(AptxStream_24BitRingMatches16Bit)
 {
 	TestRing pcm16(64 * 1024);
@@ -378,8 +385,8 @@ TEST(AptxStream_24BitRingMatches16Bit)
 	CHECK_EQ(wide.Stats().records, narrow.Stats().records);
 	CHECK_EQ(wide.Stats().samples, narrow.Stats().samples);
 	CHECK_EQ(wide.Stats().encodeErrors, uint64_t{0});
-	// Both streams consumed the same number of frames: 8 bytes per frame wide, 4 narrow.
-	CHECK_EQ((4800 * 8 - pcm24.view.ReadableBytes()) / 8,
+	// Both streams consumed the same number of frames: 6 bytes per frame wide, 4 narrow.
+	CHECK_EQ((4800 * 6 - pcm24.view.ReadableBytes()) / 6,
 		(4800 * 4 - pcm16.view.ReadableBytes()) / 4);
 	CHECK_EQ(frames24.view.ReadableBytes(), frames16.view.ReadableBytes());
 

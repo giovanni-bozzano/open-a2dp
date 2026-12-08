@@ -358,7 +358,7 @@ void DeviceLoop(const std::wstring& linkName)
 			if (ev.codec == Ioctl::kCodecLdac) {
 				Log("[svc] LDAC stream start: %u Hz, %u ch, %u-bit", ev.sampleRate, ev.channels,
 					ev.pcmValidBits);
-				// The encoder is fed 16-bit stereo and narrows a 24-in-32 ring itself.
+				// The encoder is fed 16-bit stereo and narrows a packed 24-bit ring itself.
 				if (ev.channels != 2 ||
 					(ev.pcmValidBits != Ldac::kBitsPerSample && ev.pcmValidBits != 24)) {
 					Log("[svc] LDAC needs 16- or 24-bit stereo, got %u ch %u-bit", ev.channels,
@@ -447,7 +447,7 @@ void DeviceLoop(const std::wstring& linkName)
 				const char* name = ll ? "aptX LL" : "aptX";
 				Log("[svc] %s stream start: %u Hz, %u ch, %u-bit", name, ev.sampleRate, ev.channels,
 					ev.pcmValidBits);
-				// The endpoint runs 24-in-32 while aptX HD can, even when classic is selected, so
+				// The endpoint runs packed 24-bit while aptX HD can, even when classic is selected, so
 				// the stream narrows it instead of failing: the sink then hears aptX.
 				if (ev.channels != 2 ||
 					(ev.pcmValidBits != Aptx::kBitsPerSample && ev.pcmValidBits != 24)) {
