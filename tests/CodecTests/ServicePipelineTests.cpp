@@ -138,16 +138,16 @@ void Drain(TestRing& frames, Timeline& timeline)
 // finds its PCM missing.
 template <typename Stream>
 void RunStream(Stream& stream, uint32_t rate, uint32_t ticks, bool wide, TestRing& pcm,
-			   TestRing& frames, Timeline& timeline, uint32_t& phase)
+			   TestRing& frames, Timeline& timeline, uint32_t& phase, size_t maxRecords = 8)
 {
 	const uint32_t tickSamples = rate / 100;
 	const uint32_t preroll = rate * Ioctl::EffectivePrerollMs(0) / 1000;
 	FeedPcm(pcm, preroll + 2 * tickSamples, rate, wide, phase);
-	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	CHECK(stream.Pump(0, pcm.view, frames.view, maxRecords));
 	Drain(frames, timeline);
 	for (uint32_t tick = 1; tick <= ticks; ++tick) {
 		FeedPcm(pcm, tickSamples, rate, wide, phase);
-		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, maxRecords));
 		Drain(frames, timeline);
 	}
 }
@@ -180,10 +180,10 @@ void CheckTimeline(const Timeline& timeline, uint64_t target, uint64_t tolerance
 	CHECK(sent + tolerance >= target);
 }
 
-std::unique_ptr<IA2dpEncoder> MakeAacEncoder()
+std::unique_ptr<IA2dpEncoder> MakeAacEncoder(uint32_t rate = 44100)
 {
 	Aac::Params params;
-	params.sampleRate = 44100;
+	params.sampleRate = rate;
 	params.channels = 2;
 	params.bitrate = 192000;
 	params.objectType = Aac::kObjectMpeg4Lc;
@@ -204,10 +204,10 @@ std::unique_ptr<IA2dpEncoder> MakeAacEncoder()
 	return encoder;
 }
 
-std::unique_ptr<IA2dpEncoder> MakeAptxEncoder()
+std::unique_ptr<IA2dpEncoder> MakeAptxEncoder(uint8_t rate = Aptx::kSampleRate44100)
 {
 	uint8_t ie[Aptx::kIeLength] = {};
-	Aptx::WriteIe(Aptx::kSampleRate44100, ie);
+	Aptx::WriteIe(rate, ie);
 
 	A2dpCodecConfig config = {};
 	config.codec = CodecType::Vendor;
@@ -594,4 +594,225 @@ TEST(ServicePipeline_AacTrimOfABacklogShortensIt)
 	CHECK_EQ(timeline.skipped, uint64_t{0});
 	CHECK_EQ(timeline.silence, uint64_t{0});
 	CHECK(pcm.view.ReadableBytes() / kFrameBytes + trim / 2 <= before);
+}
+
+// 48 kHz AAC is the other rate Windows opens the endpoint at, and its clock is not the 44.1 kHz
+// one: 1024 samples are 21.3 ms instead of 23.2, so the pacing lead covers a different number of
+// blocks. The timeline still has to tile without a gap at either rate.
+TEST(ServicePipeline_Aac48kTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	AacStreamParams params;
+	params.sampleRate = 48000;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(48000), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 48000, 100, false, pcm, frames, timeline, phase);
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 3 * Ioctl::kAacSamplesPerFrame);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, static_cast<uint32_t>(Ioctl::kAacSamplesPerFrame));
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+// aptX LL runs the same encoder with a 2 ms record. The driver sends one record per packet, so a
+// regression in the span or the carry would either overrun the sink's short buffer or make the
+// stream drift against the clock. 48 kHz divides exactly into 96 samples per record.
+TEST(ServicePipeline_AptxLlTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(512 * 1024);
+	uint32_t phase = 0;
+
+	AptxStreamParams params;
+	params.sampleRate = 48000;
+	params.recordMs = 2;
+	AptxStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxEncoder(Aptx::kSampleRate48000), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 48000, 100, false, pcm, frames, timeline, phase, 64);
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 1024);
+
+	// 1 s of 2 ms records plus the 60 ms lead: five hundred and more, not one per 10 ms tick.
+	CHECK(timeline.packets.size() >= 500);
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, uint32_t{96});
+		CHECK_EQ(packet.samples % 4, uint32_t{0});
+		CHECK_EQ(packet.payloadBytes, packet.samples);
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+// The same low-latency record at 44.1 kHz is 88.2 samples, so the four-sample frame carry has to
+// absorb the remainder without the encoded total drifting away from the media clock.
+TEST(ServicePipeline_AptxLl44kCarriesTheRemainder)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(512 * 1024);
+	uint32_t phase = 0;
+
+	AptxStreamParams params;
+	params.sampleRate = 44100;
+	params.recordMs = 2;
+	AptxStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAptxEncoder(Aptx::kSampleRate44100), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 200, false, pcm, frames, timeline, phase, 64);
+	CheckTimeline(timeline, stream.TargetSamples(2000000), 1024);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK(packet.samples == 88 || packet.samples == 92);
+		CHECK_EQ(packet.samples % 4, uint32_t{0});
+		CHECK_EQ(packet.payloadBytes, packet.samples);
+		CHECK_EQ(packet.silence, uint32_t{0});
+	}
+}
+
+// A ring that runs dry while Windows still plays is an underrun: the service pads the block the
+// clock already asked for and carries the silence with its record. The timeline stays whole - a
+// pad is not a clock skip, and the RTP timestamp must not jump - and the padding stops once audio
+// is available again, after the encoder has released the blocks it was still holding.
+TEST(ServicePipeline_AacSilenceIsReportedAndStops)
+{
+	TestRing pcm(512 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+	constexpr uint32_t kRate = 44100;
+	const uint32_t tickSamples = kRate / 100;
+	const uint32_t preroll = kRate * Ioctl::EffectivePrerollMs(0) / 1000;
+
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+
+	Timeline timeline;
+	FeedPcm(pcm, preroll + 2 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 1; tick <= 20; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	CHECK_EQ(timeline.silence, uint64_t{0});
+
+	// 200 ms without a PCM copy while the endpoint keeps playing.
+	for (uint32_t tick = 21; tick <= 41; ++tick) {
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	CHECK(timeline.silence > 0);
+	CHECK_EQ(timeline.skipped, uint64_t{0});
+	// What was buffered before the dry spell covered part of it, and the copy slack delays the
+	// first padded block; the rest of the 200 ms is the gap.
+	CHECK(timeline.silence <= static_cast<uint64_t>(kRate) * 250 / 1000);
+	size_t silentPackets = 0;
+	for (const Packet& packet : timeline.packets) {
+		silentPackets += packet.silence != 0 ? 1 : 0;
+	}
+	CHECK(silentPackets > 0);
+
+	// Audio returns in one copy. The AAC encoder still holds two blocks, so let those come out
+	// before the count is expected to settle.
+	FeedPcm(pcm, 3 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(420000, pcm.view, frames.view, 8));
+	Drain(frames, timeline);
+	for (uint32_t tick = 43; tick <= 46; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	const uint64_t settled = timeline.silence;
+	for (uint32_t tick = 47; tick <= 120; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, timeline);
+	}
+	CHECK_EQ(timeline.silence, settled);
+	// A padded block is only built once it is a whole block plus the copy slack overdue, so the
+	// stream may trail the clock by that slack on top of the encoder's two-block delay.
+	CheckTimeline(timeline, stream.TargetSamples(1200000),
+				  3 * Ioctl::kAacSamplesPerFrame + kRate / 50);
+}
+
+// A reconnect is a new stream on the same objects. A clock skip the previous stream computed but
+// never sent belongs to that stream: carrying it into the new one would move the sink's timestamp
+// past audio it is about to receive, and the first record must be flagged as a discontinuity.
+TEST(ServicePipeline_RestartDropsThePreviousClocksSkip)
+{
+	TestRing pcm(512 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+	constexpr uint32_t kRate = 44100;
+	const uint32_t tickSamples = kRate / 100;
+	const uint32_t preroll = kRate * Ioctl::EffectivePrerollMs(0) / 1000;
+	const uint32_t keep = preroll * sizeof(int16_t) * 2; // 60 ms of stereo 16-bit
+
+	AacStreamParams params;
+	params.bitrate = 192000;
+	params.objectType = Aac::kObjectMpeg4Lc;
+	AacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 0));
+
+	Timeline first;
+	FeedPcm(pcm, preroll + 2 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(0, pcm.view, frames.view, 8));
+	Drain(frames, first);
+	for (uint32_t tick = 1; tick <= 30; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, first);
+	}
+
+	// 300 ms without a service wake, then the driver trims the ring back to the lead. One pump
+	// releases one record from before the stall; the skip belongs to a unit the encoder still holds.
+	for (uint32_t tick = 31; tick <= 60; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+	}
+	const uint32_t readable = pcm.view.ReadableBytes();
+	REQUIRE(readable > keep);
+	REQUIRE(pcm.view.Discard(readable - keep) == readable - keep);
+	CHECK(stream.Pump(610000, pcm.view, frames.view, 1));
+	Drain(frames, first);
+	CHECK_EQ(first.skipped, uint64_t{0});
+
+	// The session goes away before that skip reaches the sink, and comes back as a new stream.
+	stream.Stop();
+	uint8_t storage[Ioctl::kMaxFrameRecordBytes];
+	FrameRecord::Record leftover;
+	while (FrameRecord::Read(frames.view, storage, sizeof(storage), leftover) ==
+		   FrameRecord::ReadResult::Record) {
+	}
+
+	Timeline second;
+	REQUIRE(stream.Start(MakeAacEncoder(), params, 1000000));
+	FeedPcm(pcm, preroll + 2 * tickSamples, kRate, false, phase);
+	CHECK(stream.Pump(1000000, pcm.view, frames.view, 8));
+	Drain(frames, second);
+	REQUIRE(!second.packets.empty());
+	CHECK_EQ(second.packets[0].sequence, uint16_t{0});
+	CHECK_EQ(second.packets[0].timestamp, uint32_t{0});
+	CHECK_EQ(second.packets[0].skipped, uint32_t{0});
+	CHECK_EQ(second.packets[0].silence, uint32_t{0});
+	CHECK_EQ(second.packets[0].flags, static_cast<uint32_t>(Ioctl::kFrameFlagDiscontinuity));
+	CHECK_EQ(second.skipped, uint64_t{0});
+
+	for (uint32_t tick = 1; tick <= 30; ++tick) {
+		FeedPcm(pcm, tickSamples, kRate, false, phase);
+		CHECK(stream.Pump(1000000 + static_cast<uint64_t>(tick) * 10000, pcm.view, frames.view, 8));
+		Drain(frames, second);
+	}
+	CheckTimeline(second, stream.TargetSamples(1300000), 3 * Ioctl::kAacSamplesPerFrame);
+	CHECK_EQ(second.skipped, uint64_t{0});
 }

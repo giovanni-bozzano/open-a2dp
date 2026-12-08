@@ -39,6 +39,7 @@
 	<ClCompile Include="AvdtpSourceTests.cpp" />
 	<ClCompile Include="FrameRecordTests.cpp" />
 	<ClCompile Include="PcmBacklogTests.cpp" />
+	<ClCompile Include="PacingTests.cpp" />
 	<ClCompile Include="SbcFixedTests.cpp" />
 	<ClCompile Include="SbcFrameTests.cpp" />
 	<ClCompile Include="StatusReportTests.cpp" />

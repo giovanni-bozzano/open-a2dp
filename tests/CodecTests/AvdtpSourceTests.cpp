@@ -168,14 +168,11 @@ size_t MultiCodecCaps(uint8_t* out, const CodecType* codecs, const uint8_t* cons
 	return n;
 }
 
-// Drives DISCOVER + GET_CAPABILITIES until the session emits SET_CONFIGURATION.
+// Answers the DISCOVER the session has already sent and takes it to SET_CONFIGURATION.
 // Sink SEID 3 is SBC; SEID 5 is AAC and only offered when aac is true.
-void DriveToConfiguration(SourceSession& s, bool aac, uint8_t* cmd, uint8_t* rsp, uint8_t* payload)
+void CompleteDiscovery(SourceSession& s, bool aac, uint8_t* cmd, uint8_t* rsp, uint8_t* payload)
 {
-	size_t n = s.Connect(cmd, kMaxSignalPacket);
-	REQUIRE(n == 2);
-	CHECK(Header(cmd).signal == Signal::Discover);
-
+	size_t n = 0;
 	uint8_t seps[6];
 	WriteSepInfo({3, false, MediaType::Audio, SepType::Sink}, seps);
 	WriteSepInfo({4, false, MediaType::Audio, SepType::Source}, seps + 2);
@@ -197,6 +194,14 @@ void DriveToConfiguration(SourceSession& s, bool aac, uint8_t* cmd, uint8_t* rsp
 		REQUIRE(n != 0);
 	}
 	REQUIRE(Header(cmd).signal == Signal::SetConfiguration);
+}
+
+// Drives DISCOVER + GET_CAPABILITIES until the session emits SET_CONFIGURATION.
+void DriveToConfiguration(SourceSession& s, bool aac, uint8_t* cmd, uint8_t* rsp, uint8_t* payload)
+{
+	REQUIRE(s.Connect(cmd, kMaxSignalPacket) == 2);
+	CHECK(Header(cmd).signal == Signal::Discover);
+	CompleteDiscovery(s, aac, cmd, rsp, payload);
 }
 
 // Drives a session to Open against a sink with SEID 3 (SBC) and SEID 5 (AAC).
@@ -1221,4 +1226,144 @@ TEST(AvdtpSource_SelectsAptxVendorSep)
 	CHECK(s.SelectedCodec() == CodecType::Vendor);
 	CHECK_EQ(s.SelectedIeLength(), Aptx::kIeLength);
 	CHECK_EQ(s.LocalSeid(), uint8_t{kLocalAptxSeid});
+}
+
+// A sink that closes the stream itself - a headset switching off while the link stays up - ends
+// the AVDTP stream, not just the media. The SEP pair belonged to that stream, so the next
+// connection has to discover again; and a response to a command that was pending at the close
+// must not bring the old stream back.
+TEST(AvdtpSource_ReconnectsAfterTheSinkCloses)
+{
+	SourceSession s = MakeSession();
+	ConnectToOpen(s);
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+	uint8_t payload[64];
+
+	REQUIRE(s.Start(cmd, sizeof(cmd)) == 3);
+	uint8_t start[3];
+	std::memcpy(start, cmd, sizeof(start));
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	REQUIRE(s.State() == SessionState::Streaming);
+
+	// The sink addresses our SEP, which is the local one.
+	uint8_t close[3];
+	WriteSignalHeader({6, PacketType::Single, MessageType::Command, Signal::Close}, close, sizeof(close));
+	close[2] = static_cast<uint8_t>(kLocalAacSeid << 2);
+	REQUIRE(s.OnPacket(close, sizeof(close), rsp, sizeof(rsp)) == 2);
+	CHECK(Header(rsp).messageType == MessageType::ResponseAccept);
+	CHECK(s.State() == SessionState::Idle);
+	CHECK_EQ(s.RemoteSeid(), uint8_t{0});
+	CHECK_EQ(s.LocalSeid(), uint8_t{0});
+	CHECK(!s.HasPendingCommand());
+
+	// The START was pending when the sink closed; its acceptance cannot revive the stream.
+	CHECK_EQ(s.OnPacket(rsp, Accept(start, nullptr, 0, rsp), start, sizeof(start)), size_t{0});
+	CHECK(s.State() == SessionState::Idle);
+
+	// The same session object negotiates a fresh stream from discovery.
+	REQUIRE(s.Connect(cmd, sizeof(cmd)) == 2);
+	CHECK(Header(cmd).signal == Signal::Discover);
+	CompleteDiscovery(s, true, cmd, rsp, payload);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 3);
+	CHECK(Header(cmd).signal == Signal::Open);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 0);
+	CHECK(s.State() == SessionState::Open);
+	CHECK_EQ(s.RemoteSeid(), uint8_t{5});
+	CHECK(s.SelectedCodec() == CodecType::Aac);
+}
+
+// The sink aborts while our START is pending. The ABORT takes over the command, so the late
+// START acceptance is stale and must be dropped; the session is then free for a new connection.
+TEST(AvdtpSource_IgnoresAStartResponseAfterTheSinkAborts)
+{
+	SourceSession s = MakeSession();
+	ConnectToOpen(s);
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+	uint8_t payload[64];
+
+	REQUIRE(s.Start(cmd, sizeof(cmd)) == 3);
+	uint8_t start[3];
+	std::memcpy(start, cmd, sizeof(start));
+	REQUIRE(s.State() == SessionState::Starting);
+
+	uint8_t abort[2];
+	WriteSignalHeader({4, PacketType::Single, MessageType::Command, Signal::Abort}, abort, sizeof(abort));
+	REQUIRE(s.OnPacket(abort, sizeof(abort), rsp, sizeof(rsp)) == 2);
+	CHECK(Header(rsp).messageType == MessageType::ResponseAccept);
+	CHECK(s.State() == SessionState::Idle);
+	CHECK(!s.HasPendingCommand());
+
+	CHECK_EQ(s.OnPacket(rsp, Accept(start, nullptr, 0, rsp), start, sizeof(start)), size_t{0});
+	CHECK(s.State() == SessionState::Idle);
+
+	REQUIRE(s.Connect(cmd, sizeof(cmd)) == 2);
+	CHECK(Header(cmd).signal == Signal::Discover);
+	CompleteDiscovery(s, true, cmd, rsp, payload);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 3);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 0);
+	CHECK(s.State() == SessionState::Open);
+}
+
+// Suspending is not tearing down: the same SEP pair starts again without a discovery, which is
+// what a pause/resume or a codec bounce costs the user no renegotiation.
+TEST(AvdtpSource_RestartsAStreamAfterASuspend)
+{
+	SourceSession s = MakeSession();
+	ConnectToOpen(s);
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+
+	for (int round = 0; round < 2; ++round)
+	{
+		REQUIRE(s.Start(cmd, sizeof(cmd)) == 3);
+		CHECK(Header(cmd).signal == Signal::Start);
+		CHECK_EQ(cmd[2], uint8_t{5 << 2});
+		REQUIRE(s.Start(cmd, sizeof(cmd)) == 0); // already starting
+		s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+		CHECK(s.State() == SessionState::Streaming);
+
+		REQUIRE(s.Suspend(cmd, sizeof(cmd)) == 3);
+		CHECK_EQ(cmd[2], uint8_t{5 << 2});
+		s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+		CHECK(s.State() == SessionState::Open);
+		CHECK_EQ(s.RemoteSeid(), uint8_t{5});
+		CHECK_EQ(s.LocalSeid(), uint8_t{kLocalAacSeid});
+	}
+
+	// The configuration survived both bounces, so the session can still be closed and
+	// reconfigured without asking the sink to discover again.
+	REQUIRE(s.Close(cmd, sizeof(cmd)) == 3);
+	s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd));
+	CHECK(s.State() == SessionState::Idle);
+	CHECK(s.CanReconfigure());
+}
+
+// A failed negotiation leaves nothing configured, and the owner's retry is a new discovery on the
+// same session object rather than a new connection.
+TEST(AvdtpSource_ReconnectsAfterAFailedNegotiation)
+{
+	SourceSession s = MakeSession();
+	uint8_t cmd[kMaxSignalPacket];
+	uint8_t rsp[kMaxSignalPacket];
+	uint8_t payload[64];
+
+	DriveToConfiguration(s, true, cmd, rsp, payload);
+	s.OnPacket(rsp, RejectResponse(cmd, rsp), cmd, kMaxSignalPacket);
+	CHECK(Header(cmd).signal == Signal::SetConfiguration);
+	CHECK_EQ(s.OnPacket(rsp, RejectResponse(cmd, rsp), cmd, kMaxSignalPacket), size_t{0});
+	REQUIRE(s.State() == SessionState::Failed);
+
+	REQUIRE(s.Connect(cmd, sizeof(cmd)) == 2);
+	CHECK(Header(cmd).signal == Signal::Discover);
+	CHECK(s.State() == SessionState::Discovering);
+	CompleteDiscovery(s, true, cmd, rsp, payload);
+	REQUIRE(Header(cmd).signal == Signal::SetConfiguration);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 3);
+	CHECK(Header(cmd).signal == Signal::Open);
+	REQUIRE(s.OnPacket(rsp, Accept(cmd, nullptr, 0, rsp), cmd, sizeof(cmd)) == 0);
+	CHECK(s.State() == SessionState::Open);
+	CHECK(s.SelectedCodec() == CodecType::Aac);
+	CHECK_EQ(s.RemoteSeid(), uint8_t{5});
 }
