@@ -1860,15 +1860,17 @@ void PaintCodecTabs(HWND tab)
 
 		// The line the table body's top edge continues. Draw it first, then clear the open tab's
 		// bottom row in its own colour: the one tab that joins the table must have no border
-		// pixel under it, whichever tab it is. The left pixel stays, so its outline does not
-		// break where the pane's border meets it.
+		// pixel under it, whichever tab it is. On the tabs after the first the left pixel stays,
+		// because it is the separator from the previous tab; on the first tab it is the pane's
+		// own edge, and leaving it makes the line look like it continues under SBC.
 		const int line = client.bottom - 1;
 		RECT border = {client.left, line, client.right, line + 1};
 		SetDCBrushColor(dc, colors.border);
 		FillRect(dc, &border, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-		if (openTab.right > openTab.left + 1)
+		const int gapLeft = selected == 0 ? openTab.left : openTab.left + 1;
+		if (openTab.right > gapLeft)
 		{
-			RECT gap = {openTab.left + 1, line, openTab.right, line + 1};
+			RECT gap = {gapLeft, line, openTab.right, line + 1};
 			SetDCBrushColor(dc, colors.background);
 			FillRect(dc, &gap, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 		}
