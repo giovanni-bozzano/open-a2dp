@@ -31,7 +31,7 @@ const wchar_t* SectionForLabel(const std::string& label)
 	{
 		return L"Service";
 	}
-	return label == "ABI" || label == "driver" ? L"Version" : nullptr;
+	return label == "ABI" || label == "driver" ? L"Driver" : nullptr;
 }
 
 // A value that reports a failure is coloured, so a glance is enough; the label keeps the
@@ -80,6 +80,10 @@ RowTone ToneForLabel(const std::string& label, const std::string& value)
 
 std::wstring RowLabel(const std::string& label)
 {
+	if (label == "driver")
+	{
+		return L"Version";
+	}
 	if (label.empty() || label[0] < 'a' || label[0] > 'z')
 	{
 		return Tools::Widen(label);
