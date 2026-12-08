@@ -7,6 +7,7 @@
 - Leave no orphaned resources (handles, work items, timers, pool, references) and create no potential deadlock or lock-order inversion. Keep code as simple and sound as possible and event driven where possible: prefer the smallest correct state and code path over extra layers or speculative abstractions, and do not add polling, timers or new waits.
 - Debug through native WinDbg MCP tools; no custom debugger scripts.
 - Commit every completed logical change separately after validation; do not batch unrelated work or include pre-existing user changes. Never push automatically. No AI attribution, co-author trailers or "generated with" lines in commit messages.
+- Build the solution again after committing, so the verified build comes from the committed tree rather than a dirty working copy.
 - No absolute paths, drive letters, machine names or user accounts in code, scripts or docs; take paths from the project root.
 - Verification leaves nothing behind: no temporary sample data, forced settings, extra logging, or stray processes and windows, and never change the user's settings to test.
 
