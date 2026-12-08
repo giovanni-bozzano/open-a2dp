@@ -5,6 +5,9 @@ on:
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
+  artifact-metadata: write
 
 jobs:
   build:
@@ -34,6 +37,11 @@ jobs:
         run: |
           & .\out\x64\Release\CodecTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Attest the setup executable
+        uses: actions/attest@v4
+        with:
+          subject-path: out/x64/Release/OpenA2dpSetup.exe
 
       - name: Upload the setup executable
         uses: actions/upload-artifact@v7
