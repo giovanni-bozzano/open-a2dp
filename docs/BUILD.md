@@ -35,8 +35,9 @@ Outputs go to `out\x64\<Configuration>\`:
 ## Continuous build
 
 `.github/workflows/build-setup.yml` builds Release x64 on `windows-2025-vs2026` for every
-push, runs `CodecTests.exe` and uploads `OpenA2dpSetup.exe` as the workflow artifact. The
-runner carries Visual Studio 2026 and restores the pinned WDK and SDK packages from NuGet.
+push, runs `CodecTests.exe`, records SLSA build provenance for `OpenA2dpSetup.exe` and uploads
+it as the workflow artifact. The runner carries Visual Studio 2026 and restores the pinned WDK
+and SDK packages from NuGet.
 The checkout is full-depth because the build number is the commit count.
 
 ## Versioning
@@ -50,7 +51,7 @@ binary carries the result, and the driver returns it from `IOCTL_GET_VERSION`:
 |---|---|
 | `FileVersion` | `1.0.0` |
 | `ProductVersion` | `1.0.0+g7e02e16`, with `.dirty` when the tree was modified |
-| `OpenA2dpCtl version` and the status report | `1.0.0+g7e02e16 (build 508)` |
+| `OpenA2dpCtl version` and the status report | `1.0.0+g7e02e16 (Release, build 508)` |
 
 The package version stays the build timestamp in the INF `DriverVer` (`1.yy.MMdd.HHmm`). PnP
 orders packages by it and by the date stamp, and a semver that does not change between
