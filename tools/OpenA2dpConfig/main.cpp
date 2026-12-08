@@ -546,7 +546,7 @@ const wchar_t* SectionForLabel(const std::string& label)
 	{
 		return L"Service";
 	}
-	return label == "ABI" || label == "driver" ? L"Driver" : nullptr;
+	return label == "ABI" || label == "driver" ? L"Version" : nullptr;
 }
 
 // A value that reports a failure is coloured, so a glance is enough; the label keeps the

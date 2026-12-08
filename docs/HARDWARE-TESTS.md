@@ -357,7 +357,7 @@ it), reattach.
    suffix says `- suspended` after playback pauses and `- playing` again when it resumes, with
    the Session section of the status list showing the same. The
    status list shows the same fields as `OpenA2dpCtl status` under its Session, Sink,
-   Endpoint, Service and Driver sections, and the controls show the stored codec preference
+   Endpoint, Service and Version sections, and the controls show the stored codec preference
    and endpoint format. A sink that starts or
    stops streaming is relabelled within a second, including one that is not the selected
    sink and with no Refresh press.
