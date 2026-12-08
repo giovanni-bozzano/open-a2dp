@@ -1437,6 +1437,10 @@ void ShowCodecTable(HWND hwnd, int tab)
 	if (tabs != nullptr)
 	{
 		SendMessageW(tabs, TCM_SETCURSEL, static_cast<WPARAM>(tab), 0);
+		// The strip's shared bottom row lies outside the item rectangles the control
+		// invalidates on a selection change. Without this, the row cleared under the
+		// previous tab stays cleared after another tab opens.
+		InvalidateRect(tabs, nullptr, TRUE);
 	}
 	RebuildTabLists(hwnd);
 	SelectPreferenceValues(hwnd);
@@ -2147,6 +2151,9 @@ void LoadPreferenceIntoControls(HWND hwnd)
 	if (tabs != nullptr)
 	{
 		SendMessageW(tabs, TCM_SETCURSEL, static_cast<WPARAM>(state->tab), 0);
+		// The strip paints its own shared bottom row, outside the item rectangles the
+		// control invalidates when the selection moves, so the whole strip is repainted.
+		InvalidateRect(tabs, nullptr, TRUE);
 	}
 	// The drop-down shows the stored choice, not the open tab. A stored codec this window has
 	// no tab for reads as the automatic choice, which is what the driver does with it as well.
