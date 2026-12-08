@@ -343,8 +343,8 @@ it), reattach.
 11. Switch codec and SBC/AAC parameters while playing: the offered list does not change
     (a pinned format stays the only entry). The window has the same setting.
 12. On a sink without an AAC SEP, `OpenA2dpCtl codec aac` is refused with `the sink does not
-   advertise AAC (it offers SBC)`, and `status` lists `sink formats 44100 Hz, 48000 Hz, mono,
-   stereo (SBC)`; Windows offers only the sink's formats.
+   advertise AAC (it offers SBC)`, and `status` lists    `sink formats 44100 Hz, 48000 Hz; 1 ch,
+   2 ch (SBC)`; Windows offers only the sink's formats.
 13. Discovery with an unchanged format set does not repeat `endpoint formats` or emit an
    explicit format-change notification, and the log carries no pin-property traffic.
    `endpoint format ... (actual stream)` is the encoder input, not proof of the Windows
@@ -377,7 +377,7 @@ it), reattach.
 6. Connect a second sink while the window is open: both are listed within a second without
    pressing Refresh, and each loads its own preference. Unplug the selected sink: the window
    reports it as gone instead of retrying forever.
-7. Choose `44100 Hz, mono` in `PCM format`, apply, then check Sound settings: the endpoint
+7. Choose `44100 Hz, 1 ch` in `PCM format`, apply, then check Sound settings: the endpoint
    offers only that format. `Automatic (every sink format)` restores every served format,
    and so does `OpenA2dpCtl reset`. The status list has no selectable rows and no row
    highlights under the cursor.

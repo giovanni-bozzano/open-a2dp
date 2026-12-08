@@ -97,14 +97,14 @@ TEST(StatusReport_FormatsTheSession)
 	CHECK(Contains(report, "AAC, 48000 Hz, 2 ch, 256 kbps"));
 	// MTU minus the RTP header, which is the payload a packet can carry.
 	CHECK(Contains(report, "672 B granted by the sink (up to 1562 accepted), 660 B payload; AAC up to 352 kbps"));
-	CHECK(Contains(report, "44100 Hz, 48000 Hz, 2 ch (SBC, AAC)"));
+	CHECK(Contains(report, "44100 Hz, 48000 Hz; 2 ch (SBC, AAC)"));
 	CHECK(Contains(report, "force AAC"));
 	CHECK(Contains(report, "endpoint format automatic (every sink format)"));
 	// The chosen format leads the listing it was chosen from.
 	CHECK(report.find("endpoint format") < report.find("listed formats"));
 	// The formats themselves, not only how many: the first is the one Windows opens.
-	CHECK(Contains(report, "listed formats  44100 Hz 2 ch 16-bit, 48000 Hz 2 ch 16-bit, "
-						 "32000 Hz 2 ch 16-bit, 16000 Hz 2 ch 16-bit (Windows opens the first)"));
+	CHECK(Contains(report, "listed formats  44100 Hz, 2 ch, 16-bit; 48000 Hz, 2 ch, 16-bit; "
+						 "32000 Hz, 2 ch, 16-bit; 16000 Hz, 2 ch, 16-bit (Windows opens the first)"));
 	CHECK(Contains(report, "Registered"));
 	CHECK(Contains(report, "packets 12"));
 	CHECK(Contains(report, "ABI " + std::to_string(Ioctl::kAbiVersion) + ", version 1.2.3+g7e02e16.dirty"));
@@ -341,11 +341,11 @@ TEST(StatusReport_ShowsRefusedStreamsInEveryMode)
 	status.refusedRate = 96000;
 	status.refusedChannels = 2;
 	status.refusedBits = 24;
-	CHECK(Contains(Report(false, status, StreamingPreference()), "2, last 96000 Hz 2 ch 24-bit"));
+	CHECK(Contains(Report(false, status, StreamingPreference()), "2, last 96000 Hz, 2 ch, 24-bit"));
 
 	status.endpointRate = 48000;
 	status.endpointChannels = 2;
-	CHECK(Contains(Report(false, status, StreamingPreference()), "2, last 96000 Hz 2 ch 24-bit"));
+	CHECK(Contains(Report(false, status, StreamingPreference()), "2, last 96000 Hz, 2 ch, 24-bit"));
 
 	status.refusedStreams = 0;
 	CHECK(!Contains(Report(false, status, StreamingPreference()), "refused streams"));
@@ -354,7 +354,7 @@ TEST(StatusReport_ShowsRefusedStreamsInEveryMode)
 TEST(StatusReport_ShowsAnEndpointThatCannotOpen)
 {
 	Ioctl::Status status = StreamingStatus();
-	CHECK(Contains(Report(false, status, StreamingPreference()), "44100 Hz 2 ch 16-bit"));
+	CHECK(Contains(Report(false, status, StreamingPreference()), "44100 Hz, 2 ch, 16-bit"));
 	CHECK(!Contains(Report(false, status, StreamingPreference()), "sink jack"));
 
 	status.listedFormats = 0;
@@ -387,8 +387,8 @@ TEST(StatusReport_ListedFormatsFollowTheLead)
 	Ioctl::Status status = StreamingStatus();
 	status.firstListedFormat = 4; // 48000 Hz stereo 16-bit
 	CHECK(Contains(Report(false, status, StreamingPreference()),
-		"listed formats  48000 Hz 2 ch 16-bit, 32000 Hz 2 ch 16-bit, 16000 Hz 2 ch 16-bit, "
-		"44100 Hz 2 ch 16-bit (Windows opens the first)"));
+		"listed formats  48000 Hz, 2 ch, 16-bit; 32000 Hz, 2 ch, 16-bit; 16000 Hz, 2 ch, 16-bit; "
+		"44100 Hz, 2 ch, 16-bit (Windows opens the first)"));
 }
 
 TEST(StatusReport_NeedsAStatus)
@@ -440,5 +440,5 @@ TEST(StatusReport_Names)
 	CHECK(noFormats.empty());
 	CHECK(noCodecs.empty());
 	const std::string formats = FormatListText(1, 2);
-	CHECK(formats == "44100 Hz, 2 ch");
+	CHECK(formats == "44100 Hz; 2 ch");
 }

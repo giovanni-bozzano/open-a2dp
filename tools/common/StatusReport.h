@@ -19,12 +19,12 @@ const char* AvdtpStateName(uint32_t state);
 // Ioctl::MediaState.
 const char* MediaStateName(uint32_t state);
 
-// "44100 Hz, 48000 Hz, stereo": what a Status rate/channel mask pair describes, empty
+// "44100 Hz, 48000 Hz; 1 ch, 2 ch": what a Status rate/channel mask pair describes, empty
 // before the first discovery.
 std::string FormatListText(uint32_t rates, uint32_t channels);
 
-// "44100 Hz 2 ch 16-bit, 48000 Hz 2 ch 16-bit": the endpoint formats Windows is offered, in
-// the order it sees them. `first` is the entry the shared-mode engine opens.
+// "44100 Hz, 2 ch, 16-bit; 48000 Hz, 2 ch, 16-bit": the endpoint formats Windows is offered,
+// in the order it sees them. `first` is the entry the shared-mode engine opens.
 std::string ListedFormatText(uint32_t mask, uint32_t first);
 
 // "SBC, AAC": what a Status.sinkCodecs mask describes.

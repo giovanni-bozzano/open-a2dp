@@ -157,7 +157,7 @@ void AppendEndpointFormat(std::string& text, const Ioctl::Status& status)
 	if (status.refusedStreams != 0)
 	{
 		AppendLine(text, "refused streams",
-				   Format("%u, last %u Hz %u ch %u-bit", status.refusedStreams, status.refusedRate,
+				   Format("%u, last %u Hz, %u ch, %u-bit", status.refusedStreams, status.refusedRate,
 						  status.refusedChannels, status.refusedBits));
 	}
 }
@@ -385,8 +385,7 @@ const char* MediaStateName(uint32_t state)
 
 std::string FormatListText(uint32_t rates, uint32_t channels)
 {
-	std::string text;
-	const auto append = [&text](const char* part)
+	const auto append = [](std::string& text, const char* part)
 	{
 		if (!text.empty())
 		{
@@ -394,31 +393,39 @@ std::string FormatListText(uint32_t rates, uint32_t channels)
 		}
 		text += part;
 	};
+	std::string ratesText;
 	if ((rates & 1) != 0)
 	{
-		append("44100 Hz");
+		append(ratesText, "44100 Hz");
 	}
 	if ((rates & 2) != 0)
 	{
-		append("48000 Hz");
+		append(ratesText, "48000 Hz");
 	}
 	if ((rates & 4) != 0)
 	{
-		append("32000 Hz");
+		append(ratesText, "32000 Hz");
 	}
 	if ((rates & 8) != 0)
 	{
-		append("16000 Hz");
+		append(ratesText, "16000 Hz");
 	}
+	std::string channelsText;
 	if ((channels & 1) != 0)
 	{
-		append("1 ch");
+		append(channelsText, "1 ch");
 	}
 	if ((channels & 2) != 0)
 	{
-		append("2 ch");
+		append(channelsText, "2 ch");
 	}
-	return text;
+	// Rates and channels are different sets, not one list: the semicolon keeps a channel
+	// count from reading as another rate.
+	if (ratesText.empty())
+	{
+		return channelsText;
+	}
+	return channelsText.empty() ? ratesText : ratesText + "; " + channelsText;
 }
 
 std::string ListedFormatText(uint32_t mask, uint32_t first)
@@ -434,9 +441,9 @@ std::string ListedFormatText(uint32_t mask, uint32_t first)
 		}
 		if (!text.empty())
 		{
-			text += ", ";
+			text += "; ";
 		}
-		text += Format("%u Hz %u ch %u-bit", Ioctl::RenderFormatRate(index),
+		text += Format("%u Hz, %u ch, %u-bit", Ioctl::RenderFormatRate(index),
 			Ioctl::RenderFormatChannels(index), Ioctl::RenderFormatValidBits(index));
 	}
 	return text;
