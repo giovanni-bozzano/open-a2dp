@@ -1,5 +1,6 @@
 #include "SinkPlayback.h"
 
+#include "SinkMatch.h"
 #include "Text.h"
 
 #include <windows.h>
@@ -49,6 +50,29 @@ bool DescendsFrom(DEVINST device, const std::wstring& nodeInstanceId)
 		current = parent;
 	}
 	return false;
+}
+
+// Walks up from a render endpoint to the A2DP source node that supplies it. The endpoint can sit
+// below a filter, so the walk is bounded rather than assuming one parent.
+std::string A2dpAddressOf(DEVINST device)
+{
+	DEVINST current = device;
+	for (int level = 0; level < 8; ++level)
+	{
+		wchar_t id[MAX_DEVICE_ID_LEN] = {};
+		if (CM_Get_Device_IDW(current, id, ARRAYSIZE(id), 0) == CR_SUCCESS &&
+			ContainsNoCase(id, kA2dpNodeMarker))
+		{
+			return AddressInInstanceId(id);
+		}
+		DEVINST parent = 0;
+		if (CM_Get_Parent(&parent, current, 0) != CR_SUCCESS)
+		{
+			break;
+		}
+		current = parent;
+	}
+	return {};
 }
 
 // The image name of the program that owns a session: what the reader recognises, and the end of
@@ -192,6 +216,49 @@ bool ReadSinkPlayback(const std::string& nodeInstanceId, SinkPlayback& playback)
 		CoUninitialize();
 	}
 	return playback.known;
+}
+
+std::string DefaultRenderSinkAddress()
+{
+	// The window may already own the apartment; either way COM has to be initialised here.
+	const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+	const bool uninitialize = initialized == S_OK || initialized == S_FALSE;
+	if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE)
+	{
+		return {};
+	}
+
+	std::string address;
+	IMMDeviceEnumerator* enumerator = nullptr;
+	if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+								   __uuidof(IMMDeviceEnumerator),
+								   reinterpret_cast<void**>(&enumerator))) &&
+		enumerator != nullptr)
+	{
+		IMMDevice* device = nullptr;
+		if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
+			device != nullptr)
+		{
+			LPWSTR id = nullptr;
+			if (SUCCEEDED(device->GetId(&id)) && id != nullptr)
+			{
+				DEVINST endpointNode = 0;
+				if (EndpointDevNode(id, endpointNode))
+				{
+					address = A2dpAddressOf(endpointNode);
+				}
+				CoTaskMemFree(id);
+			}
+			device->Release();
+		}
+		enumerator->Release();
+	}
+
+	if (uninitialize)
+	{
+		CoUninitialize();
+	}
+	return address;
 }
 
 } // namespace OpenA2dp::Tools

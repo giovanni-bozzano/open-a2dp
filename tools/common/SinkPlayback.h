@@ -28,6 +28,11 @@ struct SinkPlayback
 // found or read, so an unknown is never reported as playback.
 bool ReadSinkPlayback(const std::string& nodeInstanceId, SinkPlayback& playback);
 
+// The Bluetooth address of the sink Windows currently uses for playback, or empty when the
+// default render endpoint is not a Bluetooth A2DP sink. The address is the same 12 hex digits
+// the control device and the sink picker use.
+std::string DefaultRenderSinkAddress();
+
 // Asks the programs rendering to the sink to pause, which is what lets the audio engine release
 // the node; `paused` names what was paused, for the message. Best effort: a program that
 // publishes no media session cannot be asked, and this never ends a stream the way taking the

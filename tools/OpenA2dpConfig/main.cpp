@@ -12,6 +12,7 @@
 
 #include "common/ControlDevice.h"
 #include "common/SinkDriver.h"
+#include "common/SinkPlayback.h"
 #include "common/StatusReport.h"
 #include "common/Text.h"
 
@@ -47,6 +48,7 @@ namespace {
 // The control devices and the IOCTLs are the ones the CLI uses too; the window keeps the names
 // its own code reads naturally with.
 using Tools::Device;
+using Tools::DefaultRenderSinkAddress;
 using Tools::EnumerateDevices;
 using Tools::FormatAddress;
 using Tools::OpenControl;
@@ -2400,9 +2402,13 @@ void ReloadDevices(HWND hwnd)
 	std::vector<std::wstring> names(devices.size());
 	std::vector<std::wstring> labels;
 	labels.reserve(devices.size());
-	// The sink the user already had stays selected; with none, the one that is playing is
-	// the one the window opens, and only then the first of the list.
+	// The sink the user already had stays selected. With none, the Windows default render
+	// endpoint opens the window, because that is the sink the user is listening to; a sink
+	// that is playing is next, and only then the first of the list.
+	const std::string defaultReference =
+			previous.empty() ? DefaultRenderSinkAddress() : std::string();
 	size_t playing = devices.size();
+	size_t defaultSink = devices.size();
 	for (size_t i = 0; i < devices.size(); ++i)
 	{
 		DeviceState deviceState = DeviceState::Unavailable;
@@ -2422,6 +2428,10 @@ void ReloadDevices(HWND hwnd)
 		}
 		states[i] = deviceState;
 		labels.push_back(DeviceLabel(devices[i].reference, deviceState, names[i]));
+		if (!defaultReference.empty() && devices[i].reference == defaultReference)
+		{
+			defaultSink = i;
+		}
 		if (playing == devices.size() && deviceState == DeviceState::Playing)
 		{
 			playing = i;
@@ -2449,7 +2459,14 @@ void ReloadDevices(HWND hwnd)
 	}
 	if (selected == state->devices.size())
 	{
-		selected = playing != state->devices.size() || state->devices.empty() ? playing : 0;
+		if (defaultSink != state->devices.size())
+		{
+			selected = defaultSink;
+		}
+		else
+		{
+			selected = playing != state->devices.size() || state->devices.empty() ? playing : 0;
+		}
 	}
 	const bool moved = state->selected != selected;
 	state->selected = selected;
