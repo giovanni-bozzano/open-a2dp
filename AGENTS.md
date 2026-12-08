@@ -21,7 +21,7 @@
 - Keep stable rules here; designs/workflow stay on demand. Locate symbols with grep/glob, then read the relevant file/range. Split by responsibility, not arbitrary line counts.
 - Keep `AGENTS.md`, live status and skills minimal: replace or remove redundant text before adding. Never omit safety constraints to meet a target.
 - Preserve unchanged wording and section order to support prefix-cache reuse. No cosmetic rewrites, timestamps, session notes, copied tool output or duplicate instructions. Edit only affected lines when rules, plan state or workflows actually change; load only the needed skill.
-- Run build-and-test after code changes. If a project cannot build on this host (a missing Windows SDK, for example), build the affected projects, run the tests they feed, and report the gap.
+- Run build-and-test after code changes, and build Release x64 from the clean committed tree after each commit (not Debug). If a project cannot build on this host (a missing Windows SDK, for example), build the affected projects, run the tests they feed, and report the gap.
 - Keep file responsibilities and private interfaces narrow.
 - Prefer standard independently compiled `.cpp` files with declarations in subsystem-private `*Internal.h` headers. Namespace boundaries stay within each file.
 

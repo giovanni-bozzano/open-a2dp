@@ -1,6 +1,6 @@
 ---
 name: build-and-test
-description: Build Debug x64 and run CodecTests after code changes.
+description: Build Release x64 and run CodecTests after code changes.
 ---
 
 Run from the repository root in PowerShell:
@@ -10,9 +10,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Vendored encoder sources changed; re-vendor or
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $ms = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
 if (-not $ms) { throw 'MSBuild x64 not found' }
-& $ms OpenA2dp.slnx /p:Configuration=Debug /p:Platform=x64 /v:minimal /nologo
+& $ms OpenA2dp.slnx /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE); tests not run" }
-& .\out\x64\Debug\CodecTests.exe
+& .\out\x64\Release\CodecTests.exe
 if ($LASTEXITCODE -ne 0) { throw "CodecTests failed ($LASTEXITCODE)" }
 ```
 
