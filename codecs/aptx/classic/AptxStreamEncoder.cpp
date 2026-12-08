@@ -4,7 +4,6 @@
 #include <OpenA2dp/FrameRecord.h>
 #include <OpenA2dp/LatencyBudget.h>
 #include <OpenA2dp/PcmDepth.h>
-#include <OpenA2dp/PcmDepth.h>
 
 #include <algorithm>
 #include <cstring>
