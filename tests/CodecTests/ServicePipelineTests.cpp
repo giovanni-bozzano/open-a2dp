@@ -484,6 +484,22 @@ TEST(ServicePipeline_AptxResumeRestartsTheLead)
 	PauseAndResume(stream, 44100, pcm, frames, timeline);
 }
 
+// LDAC keeps the same pause/resume contract with its 128-sample unit: a paused stream pads
+// without counting a gap, and the run edge restarts the lead in front of the new audio instead of
+// spending the sink's margin on the first blocks after the pause.
+TEST(ServicePipeline_LdacResumeRestartsTheLead)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	LdacStreamParams params;
+	params.sampleRate = 44100;
+	params.quality = Ldac::kQualityHigh;
+	LdacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeLdacEncoder(Ldac::kQualityHigh), params, 0));
+	Timeline timeline;
+	PauseAndResume(stream, 44100, pcm, frames, timeline);
+}
+
 // The service is held off while the driver keeps producing PCM, then the driver trims the ring
 // to the lead it still needs. The service must resume at that lead and carry the skipped clock
 // into a record, so the sink's timestamp jumps past the gap instead of the gap becoming a burst
