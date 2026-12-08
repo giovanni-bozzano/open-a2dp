@@ -29,6 +29,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
 	<ClCompile Include="main.cpp" />
+	<ClCompile Include="StatusRows.cpp" />
 	<ClCompile Include="StatusView.cpp" />
 	<ClCompile Include="Theme.cpp" />
 	<ClCompile Include="..\common\StatusReport.cpp" />
@@ -38,6 +39,7 @@
 	<ClCompile Include="..\common\SinkPlayback.cpp" />
 	<ClCompile Include="..\common\SinkPause.cpp" />
 	<ClCompile Include="..\common\Text.cpp" />
+	<ClInclude Include="StatusRows.h" />
 	<ClInclude Include="StatusView.h" />
 	<ClInclude Include="Theme.h" />
 	<ClInclude Include="..\common\StatusReport.h" />
