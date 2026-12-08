@@ -16,6 +16,8 @@ jobs:
         with:
           # The build number is the commit count, so a shallow clone would name a different build.
           fetch-depth: 0
+          # Nothing pushes from this job, so do not leave a token in the checkout.
+          persist-credentials: false
 
       - name: Build Release x64
         shell: pwsh
