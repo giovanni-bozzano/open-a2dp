@@ -337,6 +337,10 @@ struct SinkState
 	std::string switchError;
 	// Owns the one tooltip window the fields share; a child of the frame, so it goes with it.
 	HWND tooltip = nullptr;
+	// The full text of the sink list item under the pointer, while the list cuts it off; the
+	// tooltip control keeps the pointer, so the string has to outlive the message.
+	std::wstring sinkItemTip;
+	int sinkItemTipIndex = -1;
 	// The client size the layout settled on. Both only grow, so a measurement that changes with
 	// the shown codec or with a sink the driver renames cannot resize the window under the
 	// user's hand.
@@ -542,7 +546,7 @@ const wchar_t* SectionForLabel(const std::string& label)
 	{
 		return L"Service";
 	}
-	return label == "driver" ? L"Driver" : nullptr;
+	return label == "ABI" || label == "driver" ? L"Driver" : nullptr;
 }
 
 // A value that reports a failure is coloured, so a glance is enough; the label keeps the
@@ -553,7 +557,7 @@ RowTone ToneForLabel(const std::string& label, const std::string& value)
 	{
 		return value == "none" ? RowTone::Normal : RowTone::Error;
 	}
-	if (label == "driver" && value.find("does not match") != std::string::npos)
+	if ((label == "ABI" || label == "driver") && value.find("not match") != std::string::npos)
 	{
 		return RowTone::Error;
 	}
@@ -802,11 +806,14 @@ constexpr RowTip kRowTips[] = {
 	 L"loudness - are the usual best choice. Shorter frames reduce delay but can sound worse, "
 	 L"and the headset must support the shape. It works together with Bitpool and Frames per "
 	 L"packet."},
-	{"driver",
-	 L"The driver build and interface version (ABI), plus its packet and buffer limits.\n\n"
+	{"ABI",
+	 L"The driver interface version this tool speaks.\n\n"
 	 L"The driver, encoder service and tools must come from the same build. A mismatch means "
-	 L"settings and numbers cannot be trusted - reinstall all of them together. Without a "
-	 L"mismatch, a different version number is only informational."},
+	 L"settings and numbers cannot be trusted - reinstall all of them together."},
+	{"driver",
+	 L"The driver build version.\n\n"
+	 L"A different version is informational while the ABI matches; the ABI row says whether "
+	 L"the tool and driver are from the same build."},
 	{"encoder",
 	 L"Whether the encoder service has registered the codecs that need it: AAC, aptX, aptX "
 	 L"HD and LDAC. Every value:\n\n"
@@ -821,7 +828,7 @@ constexpr RowTip kRowTips[] = {
 	 L"will trim older sound to return to live - you hear a skip instead of growing delay. "
 	 L"Compare with Pacing lead and Worst gaps."},
 	{"capacity",
-	 L"The maximum each driver buffer can hold.\n\n"
+	 L"The maximum each driver buffer can hold, and the largest encoded frame it accepts.\n\n"
 	 L"This is a safety limit, not a target. Buffered normally stays well below it; reaching "
 	 L"it means something stalled, and the excess audio is trimmed."},
 	{"counters",
@@ -1041,6 +1048,9 @@ const wchar_t* TipFor(int id)
 	return nullptr;
 }
 
+// The id of the tooltip's tracking tool for a sink list item; the controls use their HWND.
+constexpr UINT_PTR kSinkItemTipId = 1;
+
 // Adds one control to the shared tooltip. The tooltip control keeps its own copy of the text,
 // and TTF_SUBCLASS is what makes it watch the control's mouse without a message hook.
 void AddTooltip(HWND tooltip, HWND parent, HWND control, const wchar_t* text)
@@ -1082,6 +1092,15 @@ HWND EnsureTooltip(HWND hwnd, SinkState* state)
 			// Wrap long explanations instead of running them across the screen; the fields keep
 			// their own line breaks for the sentence boundary.
 			SendMessageW(state->tooltip, TTM_SETMAXTIPWIDTH, 0, 360);
+			// A tracking tool for the sink list items, which the list subclass shows only when
+			// an item is wider than its field. Unlike the tools above, it is positioned by hand.
+			TTTOOLINFOW item = {};
+			item.cbSize = sizeof(item);
+			item.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+			item.hwnd = hwnd;
+			item.uId = kSinkItemTipId;
+			item.lpszText = const_cast<LPWSTR>(L"");
+			SendMessageW(state->tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&item));
 		}
 	}
 	return state->tooltip;
@@ -1788,6 +1807,133 @@ void ApplyLayout(HWND hwnd)
 
 constexpr UINT_PTR kTabSubclassId = 1;
 constexpr UINT_PTR kSwitchOverlaySubclassId = 2;
+constexpr UINT_PTR kSinkListSubclassId = 3;
+
+// The sink list cuts an item to the combo's width. When the item under the pointer does not
+// fit, the same text is shown in the shared tooltip, so a long name is still readable there.
+void SetSinkItemTip(HWND frame, SinkState* state, const std::wstring& text, POINT screen)
+{
+	if (state == nullptr || state->tooltip == nullptr)
+	{
+		return;
+	}
+	state->sinkItemTip = text;
+	TTTOOLINFOW tool = {};
+	tool.cbSize = sizeof(tool);
+	tool.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+	tool.hwnd = frame;
+	tool.uId = kSinkItemTipId;
+	tool.lpszText = const_cast<LPWSTR>(state->sinkItemTip.c_str());
+	SendMessageW(state->tooltip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&tool));
+	SendMessageW(state->tooltip, TTM_TRACKPOSITION, 0, MAKELPARAM(screen.x, screen.y));
+	SendMessageW(state->tooltip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&tool));
+}
+
+void HideSinkItemTip(HWND frame, SinkState* state)
+{
+	if (state == nullptr || state->tooltip == nullptr || state->sinkItemTipIndex < 0)
+	{
+		return;
+	}
+	TTTOOLINFOW tool = {};
+	tool.cbSize = sizeof(tool);
+	tool.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+	tool.hwnd = frame;
+	tool.uId = kSinkItemTipId;
+	SendMessageW(state->tooltip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&tool));
+	state->sinkItemTipIndex = -1;
+}
+
+// The list part of a drop-down combo is a list box of its own, so the item under the pointer,
+// and the width it needs, come from that window rather than from the closed field.
+LRESULT CALLBACK SinkListSubclass(HWND list, UINT message, WPARAM wParam, LPARAM lParam,
+								   UINT_PTR id, DWORD_PTR reference)
+{
+	UNREFERENCED_PARAMETER(id);
+	const HWND frame = reinterpret_cast<HWND>(reference);
+	SinkState* state = StateOf(frame);
+	switch (message)
+	{
+	case WM_MOUSEMOVE:
+	{
+		if (state == nullptr)
+		{
+			break;
+		}
+		const POINT point = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+		const LRESULT hit = SendMessageW(list, LB_ITEMFROMPOINT, 0, MAKELPARAM(point.x, point.y));
+		if (HIWORD(hit) != 0)
+		{
+			HideSinkItemTip(frame, state);
+			break;
+		}
+		const int index = static_cast<int>(LOWORD(hit));
+		if (index == state->sinkItemTipIndex)
+		{
+			break;
+		}
+		const LRESULT length = SendMessageW(list, LB_GETTEXTLEN, static_cast<WPARAM>(index), 0);
+		if (length <= 0)
+		{
+			HideSinkItemTip(frame, state);
+			break;
+		}
+		std::wstring text(static_cast<size_t>(length), L'\0');
+		SendMessageW(list, LB_GETTEXT, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(text.data()));
+		const HDC dc = GetDC(list);
+		const HFONT font = state->font != nullptr
+				? state->font
+				: reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0));
+		const HGDIOBJ previous = font != nullptr ? SelectObject(dc, font) : nullptr;
+		const int width = TextWidth(dc, text.c_str());
+		if (previous != nullptr)
+		{
+			SelectObject(dc, previous);
+		}
+		ReleaseDC(list, dc);
+		RECT client = {};
+		GetClientRect(list, &client);
+		if (width <= client.right - client.left - 4)
+		{
+			HideSinkItemTip(frame, state);
+			break;
+		}
+		// One leave notification is enough however far the pointer travels over the item.
+		if (state->sinkItemTipIndex < 0)
+		{
+			TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, list, 0};
+			TrackMouseEvent(&track);
+		}
+		state->sinkItemTipIndex = index;
+		POINT screen = point;
+		ClientToScreen(list, &screen);
+		screen.x += 16;
+		screen.y += 20;
+		SetSinkItemTip(frame, state, text, screen);
+		break;
+	}
+	case WM_MOUSELEAVE:
+	case WM_LBUTTONDOWN:
+	case WM_KILLFOCUS:
+	case WM_MOUSEWHEEL:
+	case WM_KEYDOWN:
+		HideSinkItemTip(frame, state);
+		break;
+	case WM_SHOWWINDOW:
+		if (wParam == FALSE)
+		{
+			HideSinkItemTip(frame, state);
+		}
+		break;
+	case WM_NCDESTROY:
+		HideSinkItemTip(frame, state);
+		RemoveWindowSubclass(list, SinkListSubclass, kSinkListSubclassId);
+		break;
+	default:
+		break;
+	}
+	return DefSubclassProc(list, message, wParam, lParam);
+}
 
 // The tab strip heads the table, and the tab control has no dark part on this Windows: themed
 // or not, it paints its items and the strip around them light. So the strip is painted from the
@@ -1966,6 +2112,12 @@ void CreateControls(HWND hwnd)
 	if (state != nullptr)
 	{
 		AddTooltip(state->tooltip, hwnd, sinkCombo, TipFor(kSinkCombo));
+		COMBOBOXINFO info = {sizeof(info)};
+		if (GetComboBoxInfo(sinkCombo, &info) && info.hwndList != nullptr)
+		{
+			SetWindowSubclass(info.hwndList, SinkListSubclass, kSinkListSubclassId,
+							  reinterpret_cast<DWORD_PTR>(hwnd));
+		}
 	}
 	CreateChild(hwnd, L"BUTTON", kRefreshText, BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 10, 10, kRefreshButton,
 				font);
@@ -3319,6 +3471,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 		if (id == kRefreshButton && notification == BN_CLICKED)
 		{
 			ReloadDevices(hwnd);
+			return 0;
+		}
+		if (id == kSinkCombo && notification == CBN_CLOSEUP)
+		{
+			HideSinkItemTip(hwnd, StateOf(hwnd));
 			return 0;
 		}
 		if (id == kSinkCombo && notification == CBN_SELCHANGE)
