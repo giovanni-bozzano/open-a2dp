@@ -1,4 +1,5 @@
 #include "Driver.h"
+#include "OpenA2dpVersion.h"
 #include "Service.h"
 #include <devpkey.h>
 #include <ntstrsafe.h>
@@ -285,6 +286,6 @@ extern "C" NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT driverObject, _In_ PUNICODE_
 		ACX_DRIVER_CONFIG_INIT(&acxConfig);
 		status = AcxDriverInitialize(driver, &acxConfig);
 	}
-	OA2DP_INFO(nullptr, "Driver", "DriverEntry 0x%08X, built " __DATE__ " " __TIME__, status);
+	OA2DP_INFO(nullptr, "Driver", "DriverEntry 0x%08X, version %s", status, OPENA2DP_IDENTITY);
 	return status;
 }
