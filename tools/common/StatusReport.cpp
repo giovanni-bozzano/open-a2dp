@@ -65,15 +65,15 @@ void AppendMediaMtu(std::string& text, const Ioctl::Status& status)
 	if (status.mediaMtu == 0)
 	{
 		AppendLine(text, "media MTU",
-				   Format("no media channel yet; configured for %u B (AAC up to %u bps)", Ioctl::kMediaAssumedMtu,
-						  status.bitrateLimit));
+				   Format("no media channel yet; configured for %u B (AAC up to %u kbps)",
+						  Ioctl::kMediaAssumedMtu, status.bitrateLimit / 1000));
 		return;
 	}
 	const uint32_t payload =
 			status.mediaMtu > Rtp::kHeaderSize ? status.mediaMtu - static_cast<uint32_t>(Rtp::kHeaderSize) : 0;
 	AppendLine(text, "media MTU",
-			   Format("%u B granted by the sink (up to %u accepted), %u B payload; AAC up to %u bps",
-					  status.mediaMtu, Ioctl::kMediaMaxMtu, payload, status.bitrateLimit));
+			   Format("%u B granted by the sink (up to %u accepted), %u B payload; AAC up to %u kbps",
+					  status.mediaMtu, Ioctl::kMediaMaxMtu, payload, status.bitrateLimit / 1000));
 }
 
 void AppendCodec(std::string& text, const Ioctl::Status& status)
@@ -83,13 +83,14 @@ void AppendCodec(std::string& text, const Ioctl::Status& status)
 		// SBC is 0, so a streaming session with codec 0 is SBC and not "none".
 		const char* const name = status.codec == 0 ? "SBC" : CodecName(status.codec);
 		AppendLine(text, "codec",
-				   Format("%s, %u Hz, %u ch, %u bps", name, status.sampleRate, status.channels, status.bitrate));
+				   Format("%s, %u Hz, %u ch, %u kbps", name, status.sampleRate, status.channels,
+						  status.bitrate / 1000));
 	}
 	else if (status.codec != 0)
 	{
 		AppendLine(text, "codec",
-				   Format("%s, %u Hz, %u ch, %u bps", CodecName(status.codec), status.sampleRate, status.channels,
-						  status.bitrate));
+				   Format("%s, %u Hz, %u ch, %u kbps", CodecName(status.codec), status.sampleRate,
+						  status.channels, status.bitrate / 1000));
 	}
 	else if (status.negotiatedCodec != 0)
 	{
@@ -126,6 +127,18 @@ void AppendSinkFormats(std::string& text, const Ioctl::Status& status)
 
 void AppendEndpointFormat(std::string& text, const Ioctl::Status& status)
 {
+	// Windows plays the first listed format and ignores the Sound-settings pick, so the chosen
+	// format leads the listing it is chosen from.
+	if (status.endpointRate == 0)
+	{
+		AppendLine(text, "endpoint format", "automatic (every sink format)");
+	}
+	else
+	{
+		AppendLine(text, "endpoint format",
+				   Format("%u Hz, %u ch (pinned; offered alone)", status.endpointRate,
+						  status.endpointChannels));
+	}
 	// A pin the sink cannot serve, or a list left empty, is why nothing plays, in either mode.
 	if (status.listedFormats == 0)
 	{
@@ -147,16 +160,6 @@ void AppendEndpointFormat(std::string& text, const Ioctl::Status& status)
 				   Format("%u, last %u Hz %u ch %u-bit", status.refusedStreams, status.refusedRate,
 						  status.refusedChannels, status.refusedBits));
 	}
-	// Windows plays the first listed format and ignores the Sound-settings pick, so this line is
-	// the answer to "what will the shared-mode stream run at" whenever it is pinned.
-	if (status.endpointRate == 0)
-	{
-		AppendLine(text, "endpoint format", "automatic (every sink format)");
-		return;
-	}
-	AppendLine(text, "endpoint format",
-			   Format("%u Hz, %s (pinned; offered alone)", status.endpointRate,
-					  status.endpointChannels == 1 ? "mono" : "stereo"));
 }
 
 void AppendPreference(std::string& text, const Ioctl::Preference& preference)
@@ -186,7 +189,7 @@ void AppendPreference(std::string& text, const Ioctl::Preference& preference)
 	}
 	if (preference.aacBitrate != 0)
 	{
-		AppendLine(text, "AAC bitrate", Format("%u bps", preference.aacBitrate));
+		AppendLine(text, "AAC bitrate", Format("%u kbps", preference.aacBitrate / 1000));
 	}
 	// Each codec keeps its own lead and grace, so a stored value is reported with the codec it
 	// belongs to. LL forces its own lead, so a value stored for it is not a setting it runs
@@ -409,11 +412,11 @@ std::string FormatListText(uint32_t rates, uint32_t channels)
 	}
 	if ((channels & 1) != 0)
 	{
-		append("mono");
+		append("1 ch");
 	}
 	if ((channels & 2) != 0)
 	{
-		append("stereo");
+		append("2 ch");
 	}
 	return text;
 }

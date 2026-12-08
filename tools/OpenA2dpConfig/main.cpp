@@ -120,7 +120,7 @@ constexpr wchar_t kLdacTabText[] = L"LDAC";
 constexpr wchar_t kAutomaticText[] = L"Automatic (the best both ends support)";
 // The widest sample-rate entry any tab can hold, so the columns do not move when the list is
 // rebuilt for another codec.
-constexpr wchar_t kWidestFormatText[] = L"96000 Hz, stereo";
+constexpr wchar_t kWidestFormatText[] = L"96000 Hz, 2 ch";
 // The sink picker holds whatever name a sink reports, which the driver may change while a
 // stream runs. The window is measured from this sample instead of the live list, so a rename
 // cannot resize it; the picker itself takes the space the header's buttons leave.
@@ -255,6 +255,7 @@ enum class DeviceState {
 	Connected,
 	Playing,
 	Suspended,      // a stream the driver suspended because Windows paused the endpoint
+	Unavailable,    // a control link that exists but cannot be read right now
 	WindowsDriver,  // an A2DP node the inbox driver owns: listed, but with no control device
 	OpenA2dpDriver, // an A2DP node this driver owns but has not started: no control device yet
 };
@@ -581,7 +582,11 @@ RowTone ToneForLabel(const std::string& label, const std::string& value)
 			return RowTone::Warning;
 		}
 	}
-	return label == "encoder" && value == "Not registered" ? RowTone::Warning : RowTone::Normal;
+	if (label == "encoder")
+	{
+		return value == "Registered" ? RowTone::Good : RowTone::Error;
+	}
+	return RowTone::Normal;
 }
 
 std::wstring RowLabel(const std::string& label)
@@ -1369,12 +1374,12 @@ void RebuildTabLists(HWND hwnd)
 		const uint32_t rate = rates[i];
 		if ((channelMask & 1) != 0)
 		{
-			AddComboItem(hwnd, kFormatCombo, Format(L"%u Hz, mono", rate).c_str(),
+			AddComboItem(hwnd, kFormatCombo, Format(L"%u Hz, 1 ch", rate).c_str(),
 						 FormatComboValue(rate, 1));
 		}
 		if ((channelMask & 2) != 0)
 		{
-			AddComboItem(hwnd, kFormatCombo, Format(L"%u Hz, stereo", rate).c_str(),
+			AddComboItem(hwnd, kFormatCombo, Format(L"%u Hz, 2 ch", rate).c_str(),
 						 FormatComboValue(rate, 2));
 		}
 	}
@@ -2372,8 +2377,8 @@ void RefreshStatus(HWND hwnd)
 }
 
 // Reads one sink's state, and its name when the sink reported one. False when the control
-// device cannot be read right now, which is not the same as "connected": the caller keeps
-// what it had instead of guessing.
+// device cannot be read right now, which is not the same as "connected": the caller shows
+// the sink as unavailable instead of guessing.
 bool TryReadDeviceState(const Device& device, DeviceState& deviceState, std::wstring* name = nullptr)
 {
 	std::string error;
@@ -2417,7 +2422,7 @@ void RefreshDeviceLabels(HWND hwnd)
 		}
 		else if (!TryReadDeviceState(state->devices[device], current))
 		{
-			continue;
+			current = DeviceState::Unavailable;
 		}
 		if (current != state->deviceStates[device])
 		{
@@ -2439,6 +2444,7 @@ std::wstring DeviceLabel(const std::string& reference, DeviceState state, const 
 {
 	const wchar_t* const text = state == DeviceState::Playing   ? L" - playing"
 								 : state == DeviceState::Suspended ? L" - suspended"
+								 : state == DeviceState::Unavailable ? L" - unavailable"
 								 : state == DeviceState::WindowsDriver ? L" - Windows driver"
 								 : state == DeviceState::OpenA2dpDriver ? L" - OpenA2DP driver"
 																		  : L" - connected";
@@ -2576,7 +2582,7 @@ void ReloadDevices(HWND hwnd)
 	const HWND combo = GetDlgItem(hwnd, kSinkCombo);
 	// What the list should show is read before the control is touched: refilling a combo that
 	// already holds these entries is what made the header blink on every status tick.
-	std::vector<DeviceState> states(devices.size(), DeviceState::Connected);
+	std::vector<DeviceState> states(devices.size(), DeviceState::Unavailable);
 	std::vector<std::wstring> names(devices.size());
 	std::vector<std::wstring> labels;
 	labels.reserve(devices.size());
@@ -2585,7 +2591,7 @@ void ReloadDevices(HWND hwnd)
 	size_t playing = devices.size();
 	for (size_t i = 0; i < devices.size(); ++i)
 	{
-		DeviceState deviceState = DeviceState::Connected;
+		DeviceState deviceState = DeviceState::Unavailable;
 		if (devices[i].path.empty())
 		{
 			deviceState = NodeDriverOf(nodes, devices[i].reference) == SinkDriver::OpenA2dp
@@ -2596,7 +2602,7 @@ void ReloadDevices(HWND hwnd)
 				names[i] = Tools::Widen(*name);
 			}
 		}
-		if (!devices[i].path.empty())
+		else
 		{
 			(void)TryReadDeviceState(devices[i], deviceState, &names[i]);
 		}

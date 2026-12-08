@@ -94,12 +94,14 @@ TEST(StatusReport_FormatsTheSession)
 	CHECK(Contains(report, "Streaming"));
 	// AAC is reported by number, SBC is 0, so the streaming codec line is the one that says
 	// which codec actually runs.
-	CHECK(Contains(report, "AAC, 48000 Hz, 2 ch, 256000 bps"));
+	CHECK(Contains(report, "AAC, 48000 Hz, 2 ch, 256 kbps"));
 	// MTU minus the RTP header, which is the payload a packet can carry.
-	CHECK(Contains(report, "672 B granted by the sink (up to 1562 accepted), 660 B payload; AAC up to 352000 bps"));
-	CHECK(Contains(report, "44100 Hz, 48000 Hz, stereo (SBC, AAC)"));
+	CHECK(Contains(report, "672 B granted by the sink (up to 1562 accepted), 660 B payload; AAC up to 352 kbps"));
+	CHECK(Contains(report, "44100 Hz, 48000 Hz, 2 ch (SBC, AAC)"));
 	CHECK(Contains(report, "force AAC"));
 	CHECK(Contains(report, "endpoint format automatic (every sink format)"));
+	// The chosen format leads the listing it was chosen from.
+	CHECK(report.find("endpoint format") < report.find("listed formats"));
 	// The formats themselves, not only how many: the first is the one Windows opens.
 	CHECK(Contains(report, "listed formats  44100 Hz 2 ch 16-bit, 48000 Hz 2 ch 16-bit, "
 						 "32000 Hz 2 ch 16-bit, 16000 Hz 2 ch 16-bit (Windows opens the first)"));
@@ -278,7 +280,7 @@ TEST(StatusReport_CallsAPausedStreamSuspended)
 	status.mediaState = Ioctl::MediaState::Suspended;
 	const std::string report = Report(false, status, StreamingPreference());
 	CHECK(Contains(report, "media           Suspended"));
-	CHECK(Contains(report, "codec           AAC, 48000 Hz, 2 ch, 256000 bps"));
+	CHECK(Contains(report, "codec           AAC, 48000 Hz, 2 ch, 256 kbps"));
 }
 
 TEST(StatusReport_ShowsAPinnedEndpointFormat)
@@ -289,8 +291,9 @@ TEST(StatusReport_ShowsAPinnedEndpointFormat)
 	status.endpointRate = 48000;
 	status.endpointChannels = 1;
 	const std::string report = Report(false, status, StreamingPreference());
-	CHECK(Contains(report, "endpoint format 48000 Hz, mono (pinned; offered alone)"));
+	CHECK(Contains(report, "endpoint format 48000 Hz, 1 ch (pinned; offered alone)"));
 	CHECK(!Contains(report, "automatic (every sink format)"));
+	CHECK(report.find("endpoint format") < report.find("listed formats"));
 }
 
 TEST(StatusReport_TellsWhetherWindowsRunsAnEndpoint)
@@ -437,5 +440,5 @@ TEST(StatusReport_Names)
 	CHECK(noFormats.empty());
 	CHECK(noCodecs.empty());
 	const std::string formats = FormatListText(1, 2);
-	CHECK(formats == "44100 Hz, stereo");
+	CHECK(formats == "44100 Hz, 2 ch");
 }
