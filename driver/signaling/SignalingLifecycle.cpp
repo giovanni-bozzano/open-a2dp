@@ -166,8 +166,9 @@ void SignalingOnPreferenceChanged(_In_ DEVICE_CONTEXT* ctx)
 
 void SignalingOnStreamFormatChanged(_In_ DEVICE_CONTEXT* ctx)
 {
-	// The listing already follows the preference; only the codec choice has to be
-	// reconsidered, because a different depth makes a different codec usable.
+	// The listing already follows the preference; the work item reconsiders the codec,
+	// because a different depth makes a different codec usable, and restarts a running
+	// service whose input depth no longer matches the endpoint.
 	RequestCodecSwitch(ctx);
 }
 

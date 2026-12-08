@@ -615,6 +615,10 @@ struct DEVICE_CONTEXT
 	volatile uint32_t ActiveSampleRate;
 	volatile uint32_t ActiveChannels;
 	volatile uint32_t ActiveBitrate;
+	// PCM depth the running encoder service was started with. aptX HD's endpoint depth is not
+	// part of the AVDTP configuration, so a depth change has to restart the service rather than
+	// leave it reading the ring at the depth it started with.
+	volatile uint32_t ActivePcmValidBits;
 	volatile uint32_t ActiveObjectType;
 	// LDAC encode quality for the running stream, from the preference; it is not negotiated.
 	volatile uint32_t ActiveLdacQuality;

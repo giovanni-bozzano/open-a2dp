@@ -448,6 +448,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		bool selectionChanged = false;
 		bool parametersChanged = false;
 		bool parametersAffectStream = false;
+		bool hdDepthChanged = false;
 		{
 			KIRQL irql;
 			KeAcquireSpinLock(&ctx->PreferenceLock, &irql);
@@ -460,6 +461,9 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 									ctx->Preference.sbcFramesPerPacket != in->sbcFramesPerPacket;
 			const bool aacChanged = ctx->Preference.aacBitrate != in->aacBitrate;
 			const bool ldacChanged = ctx->Preference.ldacQuality != in->ldacQuality;
+			// The depth moves the endpoint between 16-bit and 24-in-32, so it changes the list and
+			// has to be stored even when no codec or negotiated parameter moved with it.
+			hdDepthChanged = ctx->Preference.aptxHdBitDepth != in->aptxHdBitDepth;
 			// The lead shapes the stream of the codec it belongs to, so only the running codec's
 			// entry belongs to this stream. The grace shapes the next pause, not the stream that
 			// is running, so it is stored without a renegotiation either way.
@@ -476,7 +480,8 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 				graceChanged = graceChanged ||
 							   ctx->Preference.pauseGraceMs[codec] != in->pauseGraceMs[codec];
 			}
-			parametersChanged = sbcChanged || aacChanged || ldacChanged || leadChanged || graceChanged;
+			parametersChanged =
+				sbcChanged || aacChanged || ldacChanged || leadChanged || graceChanged || hdDepthChanged;
 			// A setting that belongs to a codec the stream is not running changes nothing it
 			// sends: storing it is enough, and suspending a playing stream to apply it would
 			// be a restart the listener pays for and cannot hear. The codec in use is the one
@@ -500,9 +505,11 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			}
 			OA2DP_INFO(ctx, "Service",
 				"codec preference changed (flags 0x%08X, codec %u, SBC bitpool %u, blocks %u, subbands %u, "
-				"allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u)",
+				"allocation 0x%02X, AAC bitrate %u, SBC frames per packet %u, LDAC quality %u, "
+				"aptX HD depth %u)",
 				in->flags, static_cast<unsigned>(in->codec), in->sbcBitpool, in->sbcBlocks, in->sbcSubbands,
-				in->sbcAllocation, in->aacBitrate, in->sbcFramesPerPacket, in->ldacQuality);
+				in->sbcAllocation, in->aacBitrate, in->sbcFramesPerPacket, in->ldacQuality,
+				Ioctl::EffectiveHdBitDepth(in->aptxHdBitDepth));
 			for (uint32_t codec = 0; codec < Ioctl::kCodecCount; ++codec)
 			{
 				if (in->prerollMs[codec] != 0)
@@ -519,10 +526,11 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 			// Stored before the renegotiation so the switch survives a reload; the IOCTL
 			// still succeeds in memory if the file cannot be written.
 			ConfigSaveSettings(ctx);
-			if (selectionChanged)
+			if (selectionChanged || hdDepthChanged)
 			{
-				// Another codec pins another stored format, so the listed formats follow it in
-				// place; a list that did not move logs and notifies nothing.
+				// Another codec pins another stored format, and the HD depth switches between
+				// 16-bit and 24-in-32, so the listed formats follow either in place; a list that
+				// did not move logs and notifies nothing.
 				const ULONG listedBefore = ctx->FormatsListed;
 				const ULONG firstBefore = ctx->FirstListedIndex;
 				const NTSTATUS formatStatus = AudioApplyEndpointFormats(ctx);

@@ -609,6 +609,13 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	bool mtuDiffers = InterlockedCompareExchange(&ctx->MtuRenegotiate, 0, 0) != 0;
 	const LONG parameters = InterlockedCompareExchange(&ctx->PreferenceParameters, 0, 0);
 	const bool parametersDiffer = ctx->AppliedPreferenceParameters != parameters;
+	// aptX HD reads the endpoint at the depth the service started with, and that depth is not
+	// part of the AVDTP configuration: a 16-bit stream stays negotiated while the endpoint moves
+	// to 24-in-32. The service would then read 16-bit frames from a 24-in-32 ring, so the stream
+	// is restarted when the pin depth no longer matches the running service.
+	const bool depthDiffers = ctx->ActiveCodec == Ioctl::kCodecAptxHd &&
+		InterlockedCompareExchange(&ctx->MediaMode, 0, 0) == MediaModeService &&
+		ctx->ActivePcmValidBits != 0 && ctx->ActivePcmValidBits != ctx->PinValidBits;
 	if (parametersDiffer && mtuDiffers)
 	{
 		// The renegotiation for the parameter change rebuilds the configuration from the sink
@@ -616,7 +623,7 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 		InterlockedExchange(&ctx->MtuRenegotiate, 0);
 		mtuDiffers = false;
 	}
-	if (!codecDiffers && !formatDiffers && !parametersDiffer && !mtuDiffers)
+	if (!codecDiffers && !formatDiffers && !parametersDiffer && !depthDiffers && !mtuDiffers)
 	{
 		return;
 	}
@@ -653,7 +660,13 @@ static void ContinueCodecSwitch(DEVICE_CONTEXT* ctx)
 	}
 	if (state == Avdtp::SessionState::Streaming)
 	{
-		if (parametersDiffer)
+		if (depthDiffers)
+		{
+			OA2DP_INFO(ctx, "Signaling",
+				"aptX HD input depth moved from %u to %u bits; suspending to restart the service",
+				ctx->ActivePcmValidBits, static_cast<unsigned>(ctx->PinValidBits));
+		}
+		else if (parametersDiffer)
 		{
 			OA2DP_INFO(ctx, "Signaling", "%s parameters changed; suspending to reconfigure",
 				CodecValueName(desiredValue));

@@ -42,6 +42,7 @@ void StartAptxHd(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	ctx->ServiceUnitSamples = 0;
 	ctx->ActiveSampleRate = sampleRate;
 	ctx->ActiveChannels = 2;
+	ctx->ActivePcmValidBits = pin.validBits;
 	// Six bytes per frame of four samples per channel.
 	ctx->ActiveBitrate = sampleRate * 12;
 	ctx->ActiveObjectType = 0;
