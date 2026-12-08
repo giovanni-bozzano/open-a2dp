@@ -69,6 +69,7 @@ void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t c
 	{
 		ApplyLeadFloor(ctx, sampleRate * Aptx::RecordMs(sampleRate) / 1000);
 	}
+	TrimPcmToLead(ctx);
 	InterlockedExchange(&ctx->StreamFault, 0);
 	ServiceFlushRings(ctx);
 	ServiceStreamStart(ctx);

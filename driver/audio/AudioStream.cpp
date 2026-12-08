@@ -236,9 +236,9 @@ ULONG AudioDropStalePcm(_In_ DEVICE_CONTEXT* ctx, ULONG sampleRate, USHORT bytes
 	}
 	else
 	{
-		// While no stream ran, the copy held the ring to the lead of the stream before this one. A
-		// shorter lead now would start this stream with the difference as a backlog the clock never
-		// asks for, which the copy then trims away as a gap.
+		// While no stream ran, the copy held the ring to the lead of the stream before this one.
+		// The media start trims it again once the new stream's lead is resolved, so a shorter lead
+		// opens at that lead instead of leaving the difference as backlog for a playing trim.
 		const uint32_t keepMs = LatencyBudget::TrimTargetMs(ctx->PacingLeadMs, LatencyBudget::kPcmSlackMs);
 		dropped = PcmBacklog::Trim(ring, PcmBacklog::LimitBytes(sampleRate, bytesPerFrame, keepMs), bytesPerFrame);
 	}

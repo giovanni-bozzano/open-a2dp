@@ -1,6 +1,7 @@
 #include "MediaInternal.h"
 
 #include <OpenA2dp/FrameRecord.h>
+#include <OpenA2dp/PcmBacklog.h>
 
 namespace OpenA2dpDriver::Media
 {
@@ -43,6 +44,26 @@ void ApplyLeadFloor(DEVICE_CONTEXT* ctx, uint32_t unitSamples)
 	{
 		ctx->LatencyPeakMs = static_cast<LONG>(floorMs);
 	}
+}
+
+// The PCM the copy kept while no stream ran is bounded by the lead of the stream before this one.
+// A shorter lead now - a lowered setting, or a codec whose floor is below the stored value - would
+// open with the difference as backlog the clock never asks for, so the ring is trimmed to the lead
+// the new stream really uses before its first record. This is startup cleanup: nothing has been
+// sent from that audio, so nothing is counted.
+void TrimPcmToLead(DEVICE_CONTEXT* ctx)
+{
+	KIRQL irql;
+	KeAcquireSpinLock(&ctx->AudioLock, &irql);
+	const ULONG frameBytes = ctx->PinBytesPerFrame;
+	if (frameBytes != 0 && ctx->PinSampleRate != 0)
+	{
+		RingBufferView ring(ctx->PcmRingHeader, ctx->PcmRingData);
+		const uint32_t keepMs = LatencyBudget::TrimTargetMs(ctx->PacingLeadMs, LatencyBudget::kPcmSlackMs);
+		(void)PcmBacklog::Trim(ring,
+			PcmBacklog::LimitBytes(ctx->PinSampleRate, frameBytes, keepMs), frameBytes);
+	}
+	KeReleaseSpinLock(&ctx->AudioLock, irql);
 }
 
 // PCM samples (per channel) the ring holds at the endpoint's format. Caller holds MediaLock.

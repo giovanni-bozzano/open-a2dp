@@ -178,6 +178,7 @@ void MediaStart(_In_ DEVICE_CONTEXT* ctx, Avdtp::CodecType codec, _In_reads_byte
 	{
 		ApplyLeadFloor(ctx, SbcPacketSamples(ctx));
 	}
+	TrimPcmToLead(ctx);
 	// The lead the sink starts with is silence in front of whatever audio the ring already holds,
 	// so that audio plays straight into the live audio behind it.
 	{

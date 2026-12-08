@@ -64,6 +64,7 @@ void StartLdac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength)
 	// A record is one encoder packet of transport frames, so the lead has to hold one plus the
 	// copy tick that fills it.
 	ApplyLeadFloor(ctx, sampleRate * Ioctl::kServiceRecordMs / 1000);
+	TrimPcmToLead(ctx);
 	InterlockedExchange(&ctx->StreamFault, 0);
 	ServiceFlushRings(ctx);
 	ServiceStreamStart(ctx);

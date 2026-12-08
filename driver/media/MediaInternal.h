@@ -127,6 +127,9 @@ uint32_t SbcPacketSamples(DEVICE_CONTEXT* ctx);
 // pacer never asks for a packet the producer has not had the interval to fill. Caller holds
 // MediaLock, and must call it before the service is told the stream started.
 void ApplyLeadFloor(DEVICE_CONTEXT* ctx, uint32_t unitSamples);
+// Bounds the PCM the copy kept for a stream that is about to start to the lead that stream really
+// runs. Caller holds MediaLock.
+void TrimPcmToLead(DEVICE_CONTEXT* ctx);
 void OnMediaWorkItem(_In_ WDFWORKITEM workItem);
 void StartAac(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength);
 void StartAptx(DEVICE_CONTEXT* ctx, const UCHAR* ie, SIZE_T ieLength, uint32_t codecValue);
