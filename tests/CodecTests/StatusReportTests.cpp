@@ -66,6 +66,7 @@ Ioctl::VersionInfo Version()
 	version.driverVersion = 0x01020003; // 1.2.3: two bytes major/minor, then the 16-bit build
 	version.buildNumber = 508;
 	version.dirty = 1;
+	version.buildType = Ioctl::kBuildTypeDebug;
 	std::memcpy(version.commit, "7e02e16", 8);
 	version.maxFramePayload = Ioctl::kMaxFramePayload;
 	version.maxPcmRingBytes = Ioctl::kPcmRingBytes;
@@ -116,7 +117,7 @@ TEST(StatusReport_FormatsTheSession)
 	{
 		const size_t driverEnd = report.find('\n', driverAt);
 		CHECK(report.substr(driverAt, driverEnd - driverAt) ==
-			  "driver          1.2.3+g7e02e16.dirty (build 508)");
+			  "driver          1.2.3+g7e02e16.dirty (Debug, build 508)");
 	}
 	CHECK(Contains(report, "capacity        PCM 65536 B, frames 32768 B, max frame " +
 							  std::to_string(Ioctl::kMaxFramePayload) + " B"));
@@ -162,7 +163,7 @@ TEST(StatusReport_VerboseListsEveryField)
 									"status.linkMode", "status.lastWakeMs", "status.packetsInFlight",
 									"status.listedFormatMask", "status.firstListedFormat",
 									"status.packetsInFlightPeak",
-									"version.maxFramePayload"})
+									"version.maxFramePayload", "version.buildType"})
 	{
 		CHECK(Contains(report, field));
 	}
@@ -441,6 +442,9 @@ TEST(StatusReport_Names)
 	CHECK(std::string(MediaStateName(static_cast<uint32_t>(Ioctl::MediaState::Suspended))) == "Suspended");
 	CHECK(std::string(DriverVersionText(0x01020003)) == "1.2.3");
 	CHECK(std::string(DriverVersionText(0x02010403)) == "2.1.1027");
+	CHECK(std::string(BuildTypeText(Ioctl::kBuildTypeDebug)) == "Debug");
+	CHECK(std::string(BuildTypeText(Ioctl::kBuildTypeRelease)) == "Release");
+	CHECK(BuildTypeText(Ioctl::kBuildTypeUnknown) == nullptr);
 	Ioctl::VersionInfo version = Version();
 	CHECK(DriverIdentityText(version) == "1.2.3+g7e02e16.dirty");
 	version.dirty = 0;

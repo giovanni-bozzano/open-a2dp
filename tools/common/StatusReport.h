@@ -37,6 +37,9 @@ std::string DriverVersionText(uint32_t driverVersion);
 // is absent when the driver did not report a commit.
 std::string DriverIdentityText(const Ioctl::VersionInfo& version);
 
+// "Debug", "Release", or nullptr when the driver did not report a build type.
+const char* BuildTypeText(uint32_t buildType);
+
 // Splits one report line into its padded label column and the value, so a surface that
 // renders rows instead of text (the settings window) reads the same report the CLI prints.
 // `labelWidth` is the padding the report uses: 16 for the formatted lines, 28 for the raw

@@ -320,8 +320,17 @@ int CommandVersion(const std::vector<Device>& devices, const std::string& spec)
 	}
 
 	std::printf("%s\n", DeviceLabel(device).c_str());
-	std::printf("  driver          %s (build %u)\n",
-		DriverIdentityText(version).c_str(), version.buildNumber);
+	const char* const buildType = BuildTypeText(version.buildType);
+	if (buildType != nullptr)
+	{
+		std::printf("  driver          %s (%s, build %u)\n",
+			DriverIdentityText(version).c_str(), buildType, version.buildNumber);
+	}
+	else
+	{
+		std::printf("  driver          %s (build %u)\n",
+			DriverIdentityText(version).c_str(), version.buildNumber);
+	}
 	std::printf("  ABI             %u (tool expects %u)\n", version.abiVersion, Ioctl::kAbiVersion);
 	std::printf("  max frame       %u B\n", version.maxFramePayload);
 	std::printf("  rings           PCM %u B, frames %u B\n", version.maxPcmRingBytes, version.maxFrameRingBytes);

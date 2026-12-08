@@ -26,6 +26,7 @@ void HandleDeviceControl(DEVICE_CONTEXT* ctx, SERVICE_FILE_CONTEXT* file, WDFFIL
 		out->driverVersion = OPENA2DP_VERSION_NUMBER;
 		out->buildNumber = OPENA2DP_BUILD;
 		out->dirty = OPENA2DP_DIRTY;
+		out->buildType = OPENA2DP_BUILD_TYPE;
 		for (uint32_t i = 0; i + 1 < sizeof(out->commit) && OPENA2DP_COMMIT[i] != '\0'; ++i)
 		{
 			out->commit[i] = OPENA2DP_COMMIT[i];

@@ -16,6 +16,7 @@ param(
     [string]$Resource,
     [string]$Description,
     [string]$OriginalFilename,
+    [string]$Configuration = '',
     [ValidateSet('app', 'driver')][string]$Kind = 'app'
 )
 
@@ -78,6 +79,12 @@ if ($dirty -and $hasGit)
 $state = if ($dirty) { 'dirty' } else { 'clean' }
 $number = '{0:X8}' -f [uint32](($major -shl 24) -bor ($minor -shl 16) -bor $patch)
 $dirtyValue = if ($dirty) { 1 } else { 0 }
+$buildType = switch ($Configuration)
+{
+    'Debug' { 1 }
+    'Release' { 2 }
+    default { 0 }
+}
 
 if (-not $Output)
 {
@@ -123,6 +130,7 @@ $header = @"
 #define OPENA2DP_COMMIT "$commit"
 #define OPENA2DP_BUILD $build
 #define OPENA2DP_DIRTY $dirtyValue
+#define OPENA2DP_BUILD_TYPE $buildType
 #define OPENA2DP_IDENTITY "$identity"
 
 #endif

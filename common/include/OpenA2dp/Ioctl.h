@@ -21,7 +21,7 @@ namespace OpenA2dp::Ioctl {
 // Development baseline; driver, service and tools must come from the same build.
 // No compatibility with earlier development layouts is provided. The product version itself is
 // not part of the ABI: it comes from VERSION plus Git at build time (docs/BUILD.md).
-constexpr uint32_t kAbiVersion = 20;
+constexpr uint32_t kAbiVersion = 21;
 
 // Every OpenA2dp device instance (one per sink) exposes a control device.
 // The SDDL limits access to SYSTEM and Administrators, so the rings cannot be
@@ -201,6 +201,10 @@ constexpr ULONG kIoctlTimeoutMs = 5000;
 // (`SendCancelGraceMs`) is a different layer and much shorter.
 constexpr ULONG kCancelGraceMs = 2000;
 
+constexpr uint32_t kBuildTypeUnknown = 0;
+constexpr uint32_t kBuildTypeDebug = 1;
+constexpr uint32_t kBuildTypeRelease = 2;
+
 struct VersionInfo {
 	uint32_t abiVersion;      // kAbiVersion
 	uint32_t driverVersion;   // product version, packed as 0xMMmmpppp (not the INF package version)
@@ -210,7 +214,8 @@ struct VersionInfo {
 	uint32_t buildNumber;     // commits in the history the binary was built from; 0 outside Git
 	uint32_t dirty;           // 1 when the working tree had tracked changes at build time
 	char commit[8];           // short commit the binary was built from, NUL-terminated
-	uint32_t reserved[3];
+	uint32_t buildType;       // kBuildTypeDebug or kBuildTypeRelease; 0 when unknown
+	uint32_t reserved[2];
 };
 
 static_assert(sizeof(VersionInfo) == 48, "VersionInfo layout is part of the driver/CLI ABI");

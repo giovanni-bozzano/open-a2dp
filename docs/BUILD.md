@@ -42,7 +42,7 @@ The checkout is full-depth because the build number is the commit count.
 ## Versioning
 
 The product version is the semver in `VERSION`. `scripts/generate-version.ps1` adds the short
-commit, the commit count and a dirty flag for tracked changes, and writes `OpenA2dpVersion.h`
+commit, the commit count, a dirty flag for tracked changes and the build configuration, and writes `OpenA2dpVersion.h`
 and `OpenA2dpVersion.rc` into each project's intermediate directory during the build. Every
 binary carries the result, and the driver returns it from `IOCTL_GET_VERSION`:
 

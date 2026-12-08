@@ -233,10 +233,20 @@ void AppendDriver(std::string& text, const Ioctl::VersionInfo& version)
 		return;
 	}
 	AppendLine(text, "ABI", Format("%u", version.abiVersion));
-	// The identity carries the product version and Git; the build number is the third version
-	// the binary has, so it is listed beside them rather than left to the raw fields.
-	AppendLine(text, "driver",
-			   Format("%s (build %u)", DriverIdentityText(version).c_str(), version.buildNumber));
+	// The identity carries the product version and Git; the build type and number say which
+	// configuration and commit count produced it, so they are listed beside the identity rather
+	// than left to the raw fields.
+	const char* const buildType = BuildTypeText(version.buildType);
+	if (buildType != nullptr)
+	{
+		AppendLine(text, "driver", Format("%s (%s, build %u)", DriverIdentityText(version).c_str(),
+										  buildType, version.buildNumber));
+	}
+	else
+	{
+		AppendLine(text, "driver",
+				   Format("%s (build %u)", DriverIdentityText(version).c_str(), version.buildNumber));
+	}
 }
 
 // Every field, so a value the formatted lines above do not show (a mask, a counter that was
@@ -330,6 +340,7 @@ void AppendRawFields(std::string& text, const Ioctl::Status& status, const Ioctl
 		AppendField(text, "version.maxFrameRingBytes", version->maxFrameRingBytes);
 		AppendField(text, "version.buildNumber", version->buildNumber);
 		AppendField(text, "version.dirty", version->dirty);
+		AppendField(text, "version.buildType", version->buildType);
 		AppendField(text, "version.commit", version->commit);
 		for (const uint32_t reserved : version->reserved)
 		{
@@ -479,6 +490,19 @@ std::string CodecListText(uint32_t codecs)
 		text += text.empty() ? "LDAC" : ", LDAC";
 	}
 	return text;
+}
+
+const char* BuildTypeText(uint32_t buildType)
+{
+	switch (buildType)
+	{
+	case Ioctl::kBuildTypeDebug:
+		return "Debug";
+	case Ioctl::kBuildTypeRelease:
+		return "Release";
+	default:
+		return nullptr;
+	}
 }
 
 std::string DriverIdentityText(const Ioctl::VersionInfo& version)

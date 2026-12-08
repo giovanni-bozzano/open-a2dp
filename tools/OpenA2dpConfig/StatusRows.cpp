@@ -302,7 +302,7 @@ constexpr RowTip kRowTips[] = {
 	 L"The driver, encoder service and tools must come from the same build. A mismatch means "
 	 L"settings and numbers cannot be trusted - reinstall all of them together."},
 	{"driver",
-	 L"The driver build version.\n\n"
+	 L"The driver build version and whether it was compiled as Debug or Release.\n\n"
 	 L"A different version is informational while the ABI matches; the ABI row says whether "
 	 L"the tool and driver are from the same build."},
 	{"encoder",
