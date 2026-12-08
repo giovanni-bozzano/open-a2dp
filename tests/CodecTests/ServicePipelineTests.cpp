@@ -359,6 +359,60 @@ TEST(ServicePipeline_LdacMobileTimelineIsContiguous)
 	}
 }
 
+// Standard quality packs three frames per packet instead of mobile's six, so a record covers
+// 384 samples. The record's timestamp still advances by exactly those samples; a regression that
+// reused mobile's count would drift the sink's clock by 50%.
+TEST(ServicePipeline_LdacStandardTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	LdacStreamParams params;
+	params.sampleRate = 44100;
+	params.quality = Ldac::kQualityStandard;
+	LdacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeLdacEncoder(Ldac::kQualityStandard), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
+	// Up to five 128-sample units may still be pending in the encoder.
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 768);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, uint32_t{384});
+		CHECK(packet.payloadBytes > Ldac::kMediaHeaderBytes);
+		CHECK(packet.payloadBytes <= Ldac::kMinPayloadBytes);
+		CHECK_EQ(packet.silence, uint64_t{0});
+	}
+}
+
+// High quality packs two frames: 256 samples a record, the shortest LDAC record. The service must
+// still keep up with the 10 ms clock, which is nearly two records a tick at 44.1 kHz.
+TEST(ServicePipeline_LdacHighTimelineIsContiguous)
+{
+	TestRing pcm(256 * 1024);
+	TestRing frames(256 * 1024);
+	uint32_t phase = 0;
+
+	LdacStreamParams params;
+	params.sampleRate = 44100;
+	params.quality = Ldac::kQualityHigh;
+	LdacStreamEncoder stream;
+	REQUIRE(stream.Start(MakeLdacEncoder(Ldac::kQualityHigh), params, 0));
+
+	Timeline timeline;
+	RunStream(stream, 44100, 100, false, pcm, frames, timeline, phase);
+	CheckTimeline(timeline, stream.TargetSamples(1000000), 768);
+
+	for (const Packet& packet : timeline.packets) {
+		CHECK_EQ(packet.samples, uint32_t{256});
+		CHECK(packet.payloadBytes > Ldac::kMediaHeaderBytes);
+		CHECK(packet.payloadBytes <= Ldac::kMinPayloadBytes);
+		CHECK_EQ(packet.silence, uint64_t{0});
+	}
+}
+
 // Windows pauses the endpoint while the stream keeps its place, then runs it again. The pause
 // renders nothing, so its padding is not a gap; on the run the stream restarts its lead in front
 // of the new audio, so the first audio is not padded and a copy that is a tick late afterwards

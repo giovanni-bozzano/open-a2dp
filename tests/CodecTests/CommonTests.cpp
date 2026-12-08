@@ -4,6 +4,7 @@
 #include <OpenA2dp/IA2dpCodec.h>
 #include <OpenA2dp/Ioctl.h>
 #include <OpenA2dp/LatencyBudget.h>
+#include <OpenA2dp/PcmDepth.h>
 #include <OpenA2dp/RingBuffer.h>
 #include <OpenA2dp/Rtp.h>
 #include <OpenA2dp/SbcCodec.h>
@@ -68,6 +69,46 @@ TEST(Rtp_WriteParse)
 	CHECK_EQ(parsed.timestamp, h.timestamp);
 	CHECK_EQ(parsed.ssrc, h.ssrc);
 	CHECK_EQ(Rtp::Write(h, buf, 11), size_t{0});
+}
+
+// Packed 24-bit widening and narrowing are what every 24-bit endpoint path shares: the packed
+// ring bytes become the left-justified word the encoders read, and narrowing back rounds to
+// nearest instead of truncating - a truncation here is a half-LSB DC offset on every sample.
+TEST(PcmDepth_WideningPlacesTheSignInTheWord)
+{
+	const uint8_t positive[3] = {0x56, 0x34, 0x12};
+	CHECK_EQ(Pcm::WidenPacked24(positive), int32_t{0x12345600});
+	// The 24-bit minimum keeps its sign through the top byte, and the low byte stays zero.
+	const uint8_t negative[3] = {0x00, 0x00, 0x80};
+	CHECK_EQ(Pcm::WidenPacked24(negative), static_cast<int32_t>(0x80000000u));
+	const uint8_t minusOne[3] = {0xFF, 0xFF, 0xFF};
+	CHECK_EQ(Pcm::WidenPacked24(minusOne), int32_t{-256});
+	// A sample's low byte carries no data: the same 16-bit word widened from either packed form
+	// narrows back to it exactly.
+	for (int32_t value = -32768; value <= 32767; ++value)
+	{
+		const uint32_t word = static_cast<uint32_t>(static_cast<uint16_t>(value)) << 8;
+		const uint8_t bytes[3] = {static_cast<uint8_t>(word), static_cast<uint8_t>(word >> 8),
+								  static_cast<uint8_t>(word >> 16)};
+			CHECK_EQ(Pcm::Narrow24To16(Pcm::WidenPacked24(bytes)), static_cast<int16_t>(value));
+	}
+}
+
+// Narrowing rounds to nearest and saturates. The rounded value of the largest positive 24-bit
+// sample is one past INT16_MAX, so it has to clamp rather than wrap to the negative rail.
+TEST(PcmDepth_NarrowingRoundsAndSaturates)
+{
+	CHECK_EQ(Pcm::Narrow24To16(0x12345600), int16_t{0x1234});
+	// Below half an LSB rounds down; at half it rounds up.
+	CHECK_EQ(Pcm::Narrow24To16(0x12347F00), int16_t{0x1234});
+	CHECK_EQ(Pcm::Narrow24To16(0x12348000), int16_t{0x1235});
+	// 0x7FFF80 is 32767.5 in 16-bit terms: the round saturates at the positive rail.
+	CHECK_EQ(Pcm::Narrow24To16(0x7FFF7F00), int16_t{32767});
+	CHECK_EQ(Pcm::Narrow24To16(0x7FFF8000), int16_t{32767});
+	CHECK_EQ(Pcm::Narrow24To16(0x7FFFFF00), int16_t{32767});
+	// Negative full scale and the value one LSB above it stay on their side of the rail.
+	CHECK_EQ(Pcm::Narrow24To16(static_cast<int32_t>(0x80000000u)), int16_t{-32768});
+	CHECK_EQ(Pcm::Narrow24To16(static_cast<int32_t>(0x80008000u)), int16_t{-32767});
 }
 
 TEST(Avdtp_SignalHeader)
