@@ -1,0 +1,40 @@
+name: Build setup
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@v4
+        with:
+          # The build number is the commit count, so a shallow clone would name a different build.
+          fetch-depth: 0
+
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild `
+              -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw '64-bit MSBuild not found.' }
+          & $msbuild OpenA2dp.slnx /restore /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run host tests
+        shell: pwsh
+        run: |
+          & .\out\x64\Release\CodecTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the setup executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenA2dpSetup-${{ github.sha }}
+          path: out/x64/Release/OpenA2dpSetup.exe
+          if-no-files-found: error

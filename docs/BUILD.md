@@ -32,6 +32,13 @@ Outputs go to `out\x64\<Configuration>\`:
 | `OpenA2dpConfig.exe` | `tools/OpenA2dpConfig/` | Settings window |
 | `CodecTests.exe` | `tests/CodecTests/` | Host tests, no hardware needed |
 
+## Continuous build
+
+`.github/workflows/build-setup.yml` builds Release x64 on `windows-2025-vs2026` for every
+push, runs `CodecTests.exe` and uploads `OpenA2dpSetup.exe` as the workflow artifact. The
+runner carries Visual Studio 2026 and restores the pinned WDK and SDK packages from NuGet.
+The checkout is full-depth because the build number is the commit count.
+
 ## Versioning
 
 The product version is the semver in `VERSION`. `scripts/generate-version.ps1` adds the short
