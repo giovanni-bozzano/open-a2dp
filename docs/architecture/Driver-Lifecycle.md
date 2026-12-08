@@ -138,12 +138,13 @@ and the service find a sink through `\DosDevices\OpenA2dpCtl-<address>`, so the
 link is published when the AVDTP signaling channel opens and withdrawn when a
 remote disconnect, or a failed open, leaves it closed. A paired sink keeps its
 node and control device while the Bluetooth link is down, which is why the node
-state alone cannot say whether the sink is connected. The quiesce withdraws the
-link before publishing the interface removal, and the next start recreates it
-before publishing its arrival; a sink the start cannot reach loses it again when
-its open fails. The control device object and its `\Device` name stay put for
-the resume path. Its link is created and removed with the object manager,
-because a control device can only take framework symbolic links before
+state alone cannot say whether the sink is connected. A start creates the
+control device but no link: the channel open publishes it, so a node started
+while its sink is not connected is never listed as one. The quiesce withdraws
+the link before publishing the interface removal; the resume path keeps the
+control device object and its `\Device` name and publishes the link again only
+when the channel reopens. Its link is created and removed with the object
+manager, because a control device can only take framework symbolic links before
 `WdfControlFinishInitializing`; the device has long passed that point when a
 sink reconnects.
 

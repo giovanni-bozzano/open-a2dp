@@ -48,18 +48,18 @@ NTSTATUS ServiceInitialize(_In_ DEVICE_CONTEXT* ctx)
 	return STATUS_SUCCESS;
 }
 
-// The control device is named, linked and initialized: point it at this device and wake the
-// service, which then finds the link; nothing polls for it.
+// The control device is named and initialized: point it at this device and make its handlers
+// available. The link that wakes the tools and the service is published with the A2DP
+// connection, so a node started while its sink is not connected is not listed as one.
 static void PublishControl(_In_ DEVICE_CONTEXT* ctx, _In_ WDFDEVICE control)
 {
 	GetControlDeviceContext(control)->Device = ctx;
 	InterlockedExchange(&ctx->ServiceActive, 1);
-	WdfDeviceSetDeviceInterfaceState(ctx->Device, &Ioctl::kControlArrivalInterface, nullptr, TRUE);
 }
 
 // The MS-DOS name the tools enumerate. The control device keeps its \Device name across a D0
-// exit, but this link is removed while the device is quiesced so a sink that is asleep or
-// disconnected is not listed; ServiceStart puts it back.
+// exit, but this link exists only while the A2DP signaling channel is open, so a sink that is
+// asleep or disconnected is not listed.
 static NTSTATUS FormatControlLink(_In_ DEVICE_CONTEXT* ctx,
 	_Out_writes_(capacity) WCHAR* linkName, size_t capacity)
 {
@@ -119,18 +119,10 @@ void DeleteControlLink(_In_ DEVICE_CONTEXT* ctx)
 
 // A start that follows a power transition has the device object from before the D0 exit: the
 // link was removed at the quiesce and the rundown it drained refuses every handler until it is
-// reinitialized. The link goes back first, because the tools find a sink through it; a sink
-// that is not there is withdrawn again when the signaling channel open fails.
+// reinitialized. The control device is made available again, but its link stays away until the
+// signaling channel opens, so a sink the resume cannot reach is not listed.
 static bool ResumeControl(_In_ DEVICE_CONTEXT* ctx, _In_ WDFDEVICE control)
 {
-	// A collision means the previous removal had not completed; the link already names this
-	// control device, so it is usable.
-	const NTSTATUS status = CreateControlLink(ctx);
-	if (!NT_SUCCESS(status) && status != STATUS_OBJECT_NAME_COLLISION)
-	{
-		OA2DP_ERROR(ctx, "Service", "control link recreate failed 0x%08X", status);
-		return false;
-	}
 	ExReInitializeRundownProtection(&GetControlDeviceContext(control)->Rundown);
 	PublishControl(ctx, control);
 	return true;
@@ -143,8 +135,8 @@ void ServiceStart(_In_ DEVICE_CONTEXT* ctx)
 		return;
 	}
 	// The object and its \Device name outlive a D0 exit, so there is nothing to create here:
-	// only the link is recreated, and keeping the object is what stops a name collision with a
-	// copy that is still being destroyed.
+	// keeping the object is what stops a name collision with a copy that is still being
+	// destroyed; the link is published when the A2DP channel opens.
 	if (ctx->ControlDevice != nullptr)
 	{
 		if (ResumeControl(ctx, static_cast<WDFDEVICE>(ctx->ControlDevice)))
@@ -232,25 +224,12 @@ void ServiceStart(_In_ DEVICE_CONTEXT* ctx)
 		return;
 	}
 
-	WCHAR linkName[48];
-	status = FormatControlLink(ctx, linkName, ARRAYSIZE(linkName));
-	if (NT_SUCCESS(status))
-	{
-		status = CreateControlLink(ctx);
-	}
-	if (!NT_SUCCESS(status))
-	{
-		OA2DP_ERROR(ctx, "Service", "symbolic link failed 0x%08X", status);
-		WdfObjectDelete(control);
-		return;
-	}
-
 	// The system does not deliver I/O to a control device before this call.
 	WdfControlFinishInitializing(control);
 
 	ctx->ControlDevice = control;
 	PublishControl(ctx, control);
-	OA2DP_INFO(ctx, "Service", "control device ready at %ws", linkName);
+	OA2DP_INFO(ctx, "Service", "control device ready; the link follows the A2DP connection");
 }
 
 // The link the tools enumerate is the sink's A2DP connection, not its PnP node: a paired
